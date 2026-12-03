@@ -1,5 +1,12 @@
 # Database schema
 
+Current scope override: user explicitly deferred post-publication PENDING
+delivery-loss repair. Earlier pending_since/cooldown/intent-coordination proposals
+and repair-specific index follow-ups below belong to the
+[dedicated backlog](../nice-to-have/pending-delivery-repair.md), not initial schema
+requirements. Other accepted schema/index choices and unrelated open contracts stand.
+
+
 ## Scope and discussion order
 
 User requested schema discussion for the four tables: jobs, job_attempts, outbox,

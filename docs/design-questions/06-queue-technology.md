@@ -1,5 +1,13 @@
 # Queue technology: learning and requirements comparison
 
+Current scope override: user explicitly deferred automatic repair of PENDING jobs
+after post-publication prompt loss. Earlier references to that repair below are
+historical, not current transport guarantees or required work. Keep the selected
+durable RabbitMQ topology; do not rely on the earlier ephemeral fallback. Essential
+RabbitMQ delivery/configuration is delegated to the implementation/spec session.
+See [backlog](../nice-to-have/pending-delivery-repair.md).
+
+
 Status: RabbitMQ selected with explicit returned-message priority exception.
 Topology, pinned versions/client, essential configuration and final protocol remain
 open. Earlier comparisons/recommendations below are historical, not competing
@@ -760,6 +768,13 @@ contracts; behavior-changing proposals still need explicit agreement.
 
 ### Fresh-session handoff
 
+Current user direction (supersedes discussion order below): delegate essential
+RabbitMQ delivery/configuration choices to the future implementation/spec agent
+session. They remain required follow-up work under the agreed transport contracts,
+not resolved or waived. PENDING delivery-loss repair is now explicitly deferred
+to its dedicated backlog, not a prerequisite for that session.
+This delegation does not authorize implementation in the present session.
+
 User requested documentation now and will open a fresh session for next questions.
 No further design question presented this turn; nothing awaits an answer from this
 turn. Next planned discussion: pinned RabbitMQ version and Python client/version,
@@ -771,8 +786,8 @@ DB outage/disconnect behavior, and integration with existing retries/recovery/
 reconciliation. Resolve only mechanics needed for coherence, not unrelated schema/API
 questions. Finish requirement-to-protocol-to-verification table including six required
 test areas, focused failure cases, observed expected results and accepted exceptions.
-PENDING reconciliation coordination remains incomplete; do not pretend its safety
-net is fully specified. Exact probe/settings/timeouts remain open. No tests/checks
+Historical follow-up superseded by the scope override above: PENDING repair
+is deferred; its incomplete protocol is not required for initial delivery. Exact probe/settings/timeouts remain open. No tests/checks
 have run; documentation/source research is not runtime proof. Design/documentation
 only; application implementation remains unauthorized.
 

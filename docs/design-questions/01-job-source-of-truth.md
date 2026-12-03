@@ -1,7 +1,10 @@
 # Which system is the source of truth for a job, and what responsibility does the queue have?
 
-Status: agreed at the architectural level. Database/queue products and concrete
-claim, acknowledgement, scheduling, and recovery protocols remain open.
+Status: database-authoritative architecture, PostgreSQL and RabbitMQ selected.
+Concrete protocol details remain where explicitly recorded. Post-publication
+PENDING delivery-loss repair is explicitly deferred to the
+[dedicated backlog](../nice-to-have/pending-delivery-repair.md); earlier references
+to repair are historical, not required for initial delivery.
 
 ## What does source of truth mean?
 
@@ -429,87 +432,23 @@ ack retry identifiers, reconnection, and reservation mechanics remain technology
 
 ## Discussion: where does a lost published message come from again?
 
-Q3: reconciliation safety net and fixed configurable timing agreed; detailed
-publication coordination remains open. The queue copy may genuinely be gone,
-for example after loss of non-durable queue state or an accidental purge. Exact
-loss scenarios depend on queue choice/configuration; ordinary consumption without
-acknowledgement is not assumed to destroy a message in the intended protocol.
-
-The durable job still exists as PENDING with its payload in the DB. Because queue
-messages are just job-ID prompts, recovery can create a new publication intent and
-send a replacement prompt rather than retrieve the original queue message. A
-published outbox flag records historical acceptance, not current queue presence.
-
-Chosen approach: periodic reconciliation of long-waiting PENDING jobs, conditionally
-rechecking state and recording fresh outbox intent. A slow/backlogged job is not
-proof of lost delivery, so this must tolerate duplicates, throttle republication,
-and coordinate concurrent scans. It is distinct from expired-PROCESSING recovery
-and due-SCHEDULED promotion. Exact responsibility placement and timing are undecided.
-Alternative: rely on a queue durability/retention configuration and document the
-remaining loss assumption, deferring reconciliation. We chose the safety net;
-no application implementation is authorized yet.
+Deferred by explicit user scope decision. See the [dedicated backlog](../nice-to-have/pending-delivery-repair.md)
+for the edge case, archived discussion and unaccepted proposals. Not required for initial delivery.
 
 ### Direction: adaptive timing for PENDING reconciliation
 
-The user favors exploring a safety net and suggests twice average queue wait as an
-automatic timing input, explicitly as a direction rather than a finalized policy.
-Distinguish stale-age threshold (which PENDING jobs qualify) from scan interval
-(how often to check). Example only: threshold 60s, scan every 10s, adds up to roughly
-one scan interval before detection absent processing delays. No numbers agreed.
-
-Averages can hide a long tail and mix high/low priority waits. Observed claim waits
-exclude messages that never reach a claim; a complete loss or worker outage may
-produce no new samples. Repeated publication under backlog does not add capacity
-and can amplify load. Any adaptive threshold needs startup/no-sample fallback,
-bounds and smoothing; high percentiles could be considered but add measurement
-policy and are not proof of loss either. Measure the current PENDING episode, not
-original job creation time or execution duration. Exact timestamps/metrics remain open.
-
-Agreed: start with independently configurable fixed stale-age threshold and scan
-interval, plus a cooldown against repeated republication of the same PENDING job.
-Leave the job PENDING and create fresh outbox intent without consuming an attempt.
-Defer adaptive tuning; no numeric values or field names have been selected.
-
-Required coordination to design next (not finalized):
-Recheck PENDING atomically, create replacement outbox intent without changing job
-state/attempt count, avoid another outstanding intent for the same readiness episode,
-and throttle repeated republication using a durable cooldown. Exact coordination,
-cooldown timestamp, publication confirmation, batching and priority interaction
-need design; these details are not yet an agreed reconciliation protocol. Adaptive tuning is
-a possible later improvement, not automatically a new assignment Nice to Have item.
+Deferred by explicit user scope decision. See the [dedicated backlog](../nice-to-have/pending-delivery-repair.md)
+for the edge case, archived discussion and unaccepted proposals. Not required for initial delivery.
 
 ## Proposal: coordinate PENDING reconciliation atomically
 
-Status: presented for discussion; not agreed.
+Deferred by explicit user scope decision. See the [dedicated backlog](../nice-to-have/pending-delivery-repair.md)
+for the edge case, archived discussion and unaccepted proposals. Not required for initial delivery.
 
-Use one short database transaction per candidate job, serialized with claims and
-other reconciliation scans through the job row. Recheck that it is still PENDING,
-that its current PENDING episode is old enough, that its durable reconciliation
-cooldown has elapsed, and that no outstanding publication intent already exists
-for this job. If eligible, insert fresh outbox intent and record the reconciliation
-request time atomically. Leave status and attempt count unchanged. Do not hold the
-transaction open while talking to the queue.
+## Review follow-up: what is missing from durable PENDING reconciliation?
 
-Measure age from entry into the current PENDING episode, resetting it on every
-transition into PENDING; republication does not reset that age. Measure the proposed
-cooldown from the committed replacement-intent request, not from scan time or a
-successful broker call. A rollback records neither intent nor cooldown. Outstanding
-intent suppresses replacement even after cooldown expires: the publisher retries it.
-After it is marked published, both age and cooldown conditions still apply.
-
-Claims and scans must serialize their final checks: claim first means no new intent;
-reconciliation first may leave a redundant prompt after a later claim, which is safe
-under existing DB claim rules. Concurrent scans must not both pass the checks.
-The publisher's outstanding-to-published transition and all intent-producing paths
-must be included when designing the concrete locking/uniqueness protocol; an
-ordinary independent read followed by insert is insufficient. Cross-episode handling
-of an older outstanding intent remains to be specified before finalizing schema.
-
-Alternative: an in-memory timer/scan leader is simpler locally but loses cooldown
-on restart and does not protect against other processes. A durable transaction
-keeps correctness local to persisted state, at the cost of job-row contention and
-coordination rules. Exact SQL, field names, clock semantics, and numeric settings
-remain open. This proposal does not establish that a stale job's message was lost.
+Deferred by explicit user scope decision. See the [dedicated backlog](../nice-to-have/pending-delivery-repair.md)
+for the edge case, archived discussion and unaccepted proposals. Not required for initial delivery.
 
 ## Agreed decision and reasoning
 
