@@ -47,27 +47,28 @@ remain open where indicated.
   mandatory requirements are complete and time allows.
 - Old messages remain usable job-ID prompts. Claim current PENDING state and budget
   atomically, recording the current DB cycle and a fresh ownership token. No message
-  cycle/delivery generation is needed for lifecycle safety; ordering remains open.
+  cycle/delivery generation is needed for lifecycle safety; priority policy is agreed
+  in section 3, with concrete transport mapping/receive mechanics still open.
 - DB outage: pause new receives and preserve unresolved deliveries unacknowledged
   for redelivery. Retry DB access at a configurable fixed interval with bounded
   operation timeouts. Return a friendly 503 if submission persistence cannot be
   confirmed; do not intentionally accept unpersisted work. An uncertain commit
   may have created the job; clients retry with the same idempotency key.
-- Delivery-loss safety net: periodically reconcile long-waiting PENDING jobs by
-  creating fresh outbox intent, without changing status or consuming an attempt.
-  Use fixed configurable stale-age threshold, scan interval, and republication
-  cooldown. Defer adaptive timing; backlog can resemble lost delivery. Exact durable
-  coordination, current-PENDING age/cooldown tracking, and values remain open.
-- Transport durability: prefer local persistence across ordinary broker/container
-  restarts with retained storage. If the best-fitting technology lacks it, an
-  ephemeral queue is acceptable; reconstruct lost prompts through DB/outbox/PENDING
-  reconciliation, accepting repair delay and duplicates. No broker HA or zero-loss
-  promise for abrupt host/power failure, disk loss or deleted volumes.
+- Post-publication delivery loss: explicitly defer automatic PENDING repair to
+  prioritize specs and implementation. A lost prompt after confirmed acceptance
+  can leave a job PENDING indefinitely. Preserve future design in the
+  [dedicated backlog](docs/nice-to-have/pending-delivery-repair.md); no repair loop,
+  timestamps, cooldown or extra tests are required for initial delivery.
+- Transport durability: retain the selected durable RabbitMQ quorum queue and data
+  volume for ordinary restarts. No broker HA or zero-loss promise for abrupt host/
+  power failure, disk loss or deleted volumes. The earlier hypothetical ephemeral
+  fallback depended on deferred repair and is not part of the selected topology.
 - Publication acceptance: mark outbox published only after confirmation that the
   intended queue/storage accepted the prompt under selected configuration, with
   routing validation where needed. Local send alone is insufficient; no universal
   per-message fsync/replication requirement. Failed/uncertain outcomes retain intent
-  for retry (duplicates possible); later loss uses PENDING reconciliation. Exact
+  for retry (duplicates possible); loss after confirmed acceptance is an accepted
+  limitation under the scope decision above. Exact
   product/client mechanics remain open.
 - Retention: no intentional waiting-prompt TTL or idle-queue expiry/deletion
   initially, except empty unreferenced queue definitions may disappear/recreate
@@ -82,10 +83,12 @@ remain open where indicated.
 - Unresolved delivery recovery: leave delivery unacknowledged; use transport-managed
   restoration after a configurable period, allowing earlier restoration on detected
   disconnect. Other workers still use normal DB claim/classification. Prefer built-in
-  recovery; actual mechanism/settings remain open. No priority exception, business
-  attempt charge from redelivery, or permission to reclaim PROCESSING is implied.
-- Open: concrete technologies, other unclaimable-message disposition, acknowledgement
-  failures, and remaining claim/delivery protocol.
+  recovery; actual mechanism/settings remain open. The accepted RabbitMQ returned-
+  priority exception applies; redelivery does not charge business attempts or
+  permit reclaiming PROCESSING.
+- Open: pinned versions/client/configuration, concrete classification/acknowledgement
+  mechanics and remaining claim/delivery protocol. State-based dispositions and
+  bounded acknowledgement-failure behavior are agreed above.
 - Detailed discussion and diagrams: [source of truth](docs/design-questions/01-job-source-of-truth.md).
 
 ## 2. Worker Crash Recovery
@@ -133,7 +136,7 @@ remain open where indicated.
 
 - Agreed: higher-priority next pickup without interrupting already claimed/running work; this avoids general handler interruption/resumption machinery.
 - Outbox publication should select higher-priority outstanding work first without increasing polling frequency. Break equal-priority outbox ties by intent creation time ASC then stable unique
-  intent ID, before bounded batch selection. New retry/reconciliation intents use
+  intent ID, before bounded batch selection. New retry intents use
   new intent age; no original-job-age advantage. Polling/batching values remain open.
 - Queue dequeue must prefer higher-priority available prompts. Normal publication delay is explicitly accepted: lower-priority queued work may be claimed before a higher-priority job is published. No global ordering across all DB PENDING work is promised. Receive only when idle and ready to claim/execute, one prompt at a time; no local
   waiting buffer or receives while executing, DB-paused or draining. Priority applies
@@ -210,8 +213,10 @@ remain open where indicated.
   retry clears it. job_attempts.outcome_recorded_at records each attempt's success,
   failure, or lease-recovery finalization. Commit timestamps with the corresponding
   outcomes. Recovery recording time is not proof of physical execution-end time.
-- Open: database clock semantics, exact history schema/retention and API, scheduler mechanics,
-  queue acknowledgements; current-job/manual-retry HTTP and error contracts are now agreed below.
+- Open: database clock semantics, history retention/API exposure and remaining
+  constraints, scheduler polling/locking and concrete queue acknowledgement mechanics.
+  Attempt layout, scheduler placement, state-based dispositions and current-job/
+  manual-retry HTTP/error contracts are agreed.
 - Detailed discussion: [retry policy](docs/design-questions/03-retry-policy.md).
 
 ## 5. One Thing I Would Do Differently With More Time
@@ -242,7 +247,8 @@ To be recorded from actual implementation trade-offs before submission.
 - Job heartbeats renew authoritative DB leases. Separate DB worker-presence records track idle/busy/draining reports and last-seen times, including idle workers.
 - Worker IDs link attempts and logs; claim tokens retain ownership authority. Presence is observational and may be stale.
 - Health/statistics read job counts and attempt outcomes from DB, worker presence from the registry, and transport depth/availability from the broker. Queue depth is not logical job backlog.
-- Cost: periodic presence writes and stale-record management; avoids an additional central coordinator. Exact timing, fields, and response contract remain open.
+- Cost: periodic presence writes and stale-record management; avoids an additional central coordinator. Timing defaults, registry fields and health response contract are agreed below;
+  cleanup, bounded probes and local lease tracking remain open.
 
 ## Heartbeat and lease timing
 
@@ -266,7 +272,7 @@ To be recorded from actual implementation trade-offs before submission.
 
 ## Background process placement
 
-- Three application roles share a codebase/image: API, execution worker, and one maintenance process. Maintenance supervises independent async publisher, scheduler and expired-claim recovery loops; reconciliation joins it once its protocol is settled.
+- Three application roles share a codebase/image: API, execution worker, and one maintenance process. Maintenance supervises independent async publisher, scheduler and expired-claim recovery loops; post-publication PENDING repair is deferred.
 - Workers still pull/claim directly. Separate placement keeps HTTP and worker scaling/restarts independent of maintenance and avoids multiplying scans per worker.
 - One maintenance instance initially; its failure pauses maintenance until restart resumes from durable state. Replication requires an explicit coordination design. Separate processes per loop are deferred until isolation/scaling needs justify them.
 - Bounded dependency retries and observed unexpected task failure prevent silent loop loss. Additional maintenance visibility is explicitly deferred as a more-time improvement.
@@ -274,6 +280,9 @@ To be recorded from actual implementation trade-offs before submission.
 
 ## Queue verification scope
 
+- User delegates essential RabbitMQ delivery/configuration details to the future
+  implementation/spec agent session, preserving agreed behavior. Details remain
+  open; this is a handoff, not a new protocol agreement.
 - Cover all six assignment-required test areas: submission/retrieval, completion,
   failure/retry, cancellation, idempotency and priority ordering. Integrate focused
   protocol checks where possible, adding only necessary distinct scenarios after
@@ -289,7 +298,8 @@ To be recorded from actual implementation trade-offs before submission.
 
 - Selected PostgreSQL for relational persistence and FastAPI with Pydantic for the API, data modeling and input validation.
 - These choices establish the implementation stack for the agreed relational authority/outbox and API boundaries; lifecycle and ownership checks remain transactional application/database responsibilities.
-- Costs: a database service and schema management; API validation still needs explicit contracts. Use latest stable compatible releases, verified and pinned at setup. Use a PostgreSQL driver directly with SQL, without an ORM; particular driver, migration tooling and exact models remain open.
+- Costs: a database service and schema management; accepted API contracts still require implementation. Use latest stable compatible releases, verified and pinned at setup. Use a PostgreSQL driver directly with SQL, without an ORM; particular driver, migration tooling and internal persistence interfaces remain open.
+  Public models/validation and the four-table layout are agreed below.
 - Direct user selections; no benchmark/comparative evaluation performed. See [stack discussion](docs/design-questions/07-database-and-api-stack.md).
 
 - Encapsulate persistence behind a small module interface used by callers and behavioral tests. Preserve function signatures and observable transaction/ownership/result/error contracts when replacing mechanics; keep multi-write operations atomic internally. Direct SQL provides explicit control but requires us to manage SQL, mapping and transactions. No alternate adapter or exact test seam selected.
@@ -336,7 +346,11 @@ To be recorded from actual implementation trade-offs before submission.
 - Approved jobs, job_attempts, outbox and workers layouts in the [schema topic](docs/design-questions/08-database-schema.md#s11-agreement-four-table-layout-and-attempt-constraints). Jobs uses nullable JSONB error, TIMESTAMPTZ lifecycle fields, nullable integer batch checkpoint and nullable unique text idempotency key.
 - Attempt claim token doubles as primary key; UNIQUE(job_id, retry_cycle, attempt_number). Nullable outcome has CHECK completed/failed/lease_expired; SQL NULL means unresolved. An attempt failure need not be terminal job failure.
 - Outbox stores id/job_id/created_at/published_at; multiple intents per job, priority read from jobs. Worker registry stores process identity/start/last-seen/mode/current job; mode CHECK idle/busy/draining, presence remains observational.
-- Detailed JSON contracts, idempotency concurrency/reuse, reconciliation, indexes, cross-field constraints and retention/FK deletion remain open.
+- Public JSON contracts, lifetime key bindings and starting indexes are agreed.
+  Idempotency concurrency, remaining cross-field constraints and
+  retention/FK deletion remain open. The updated_at conflict is resolved: omit it
+  from every shared Job response and retain the schema without that column. See
+  [API resolution](docs/design-questions/09-api-contract.md#review-follow-up-updated_at-conflicts-with-the-accepted-schema).
 
 ## Submission idempotency
 
@@ -347,7 +361,7 @@ To be recorded from actual implementation trade-offs before submission.
 ## Starting indexes
 
 - Reuse PK/UNIQUE indexes. Add jobs(status), jobs(type), jobs(available_at,id) WHERE scheduled, jobs(lease_expires_at,id) WHERE processing, outbox(created_at,id) WHERE unpublished, and non-unique outbox(job_id) WHERE unpublished.
-- No additional attempt-history or worker indexes initially. Partial indexes target active maintenance work; heartbeat index updates are an accepted cost. Publisher still sorts joined priority before batch selection. Listing-order/reconciliation-specific indexes await their contracts; no runtime query plans verified.
+- No additional attempt-history or worker indexes initially. Partial indexes target active maintenance work; heartbeat index updates are an accepted cost. Publisher still sorts joined priority before batch selection. Listing-order indexes await query needs; deferred PENDING repair needs no index now; no runtime query plans verified.
 
 ## Public API contract
 

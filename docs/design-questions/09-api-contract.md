@@ -87,7 +87,6 @@ General request-body limits and other string ceilings remain unselected.
   "error":null,
   "available_at":"2026-12-03T12:00:00Z",
   "created_at":"2026-12-03T12:00:00Z",
-  "updated_at":"2026-12-03T12:00:00Z",
   "started_at":null,
   "finished_at":null
 }
@@ -102,7 +101,8 @@ progress null for non-batch, otherwise checkpoint-derived object; percent rounde
 to two decimals. 100% checkpoint does not imply completed status. Automatic retry
 preserves checkpoint, manual retry resets it. started_at is current cycle's first
 claim; finished_at terminal transition. available_at is current eligibility, not
-immutable original schedule.
+immutable original schedule. updated_at is omitted from every Job response; see the
+review resolution below. No last-modification timestamp is exposed.
 
 ## Retrieval and listing
 
@@ -203,3 +203,47 @@ policy selected. Body-size limits remain distinct from the number of batch items
 Documentation checked: Pydantic networks and errors documentation (EmailStr, HttpUrl,
 url_too_long, structured errors, bounded lists). Defaults verified for design guidance;
 exact compatible release still verified/pinned at setup. No application implementation.
+
+## Review follow-up: updated_at conflicts with the accepted schema
+
+Status: resolved by explicit user decision: remove updated_at from API responses.
+The earlier accepted Shared Job example included updated_at, but schema S11
+selected no updated_at column. The discussion below records the conflict and
+alternatives considered; the resolution at the end governs the current contract.
+
+Existing timestamps describe creation, current-cycle first claim, terminal outcome,
+eligibility and attempt outcomes. None records every current-job change: automatic
+claims, retry scheduling and batch checkpoints are examples. Returning request time
+would describe observation, not mutation; taking the maximum existing timestamp
+does not reconstruct a general last-modification time.
+
+Alternatives:
+
+- Remove updated_at from the public contract and keep the accepted schema. Smallest
+  solution when there is no last-change consumer; clients still receive current
+  state/progress but have no single last-modification timestamp.
+- Persist last physical jobs-row modification time, including lease renewals. Easy
+  broad meaning but heartbeat traffic changes it even without execution progress.
+  It cannot imply useful work, handler health or whole-system activity.
+- Persist last public job-data change time, covering creation, lifecycle changes,
+  current-cycle resets and checkpoint advances, excluding lease-only heartbeats,
+  reads, matching idempotent submissions and no-op commands. More useful for UI
+  freshness, but requires maintaining an explicit mutation policy across writers.
+  Related-table-only changes (workers/outbox) do not change public job data.
+
+If retained, define initialization, the event set, DB time source and transactional
+update rules; rejected/stale/rolled-back writes must not advance it. A trigger versus
+explicit SQL is a later implementation choice. Do not call it exact commit time
+without such a guarantee. Timestamp precision/clock adjustment mean it is not a
+unique monotonically increasing revision, optimistic lock, event history, lease
+signal, or current-PENDING episode/cooldown field.
+
+Recommendation presented: omit it initially unless a concrete last-change use case
+is desired; if desired, prefer explicit public-data-change semantics over treating
+lease heartbeats as progress.
+
+Agreement: user explicitly chose removal from the API. Omit updated_at from the
+shared Job response used by submission, retrieval, listing, cancellation and retry.
+Do not replace it with null, response time or a derived timestamp. Keep the accepted
+schema without an updated_at column. Existing lifecycle timestamps remain as agreed.
+This resolves the review conflict; no application implementation is authorized.
