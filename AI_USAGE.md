@@ -213,3 +213,46 @@ Coverage remains finite: separate Store commit-fault and worker wire-outage case
 not an exhaustive combined partition/clock-jump/cancellation matrix. Real provider
 effects, exactly-once execution, HA/throughput, report/batch execution and diagnostic
 presence/health are not established by these tests.
+
+## Spec 05 — report execution and resumable batches (2026-12-03)
+
+Codex read the spec, repository guidance, delivery/TDD/design skills and production
+ownership/retry/test harness code. The user directly requested implementation and
+explicitly approved proposed HTTP/real-process, public Store/PostgreSQL, wire-fault
+seams and bounded item gates before new tests. No subagents were used.
+
+Implemented existing-schema submission enablement, report mock, one-step conditional
+batch checkpoints, fresh locked checkpoint reconciliation, sequential resume and
+incomplete-completion rejection. Reused existing recovery/reset/cancellation and
+heartbeat/readiness/watchdog/finalization protocols. Production adds no endpoint,
+dependency, migration, random batch/report failures or payload test switches.
+
+Observed red submission/checkpoint/completion contracts before their implementations;
+real-process report passed before batch execution was added. New checks use actual
+PostgreSQL/RabbitMQ and separate roles. Extended test-only wire proxy selection so
+one checkpoint COMMIT can lose its response while heartbeat/claim/read traffic stays
+real. An initial process test closed that proxy before reconciliation could finish;
+fixed its lifetime and removed the finite rollback trigger after the controlled
+transaction resolves. Both commit and rollback then passed without action replay.
+Pinned Ruff found test formatting issues, which were fixed. No ownership/lifecycle
+requirement was weakened to satisfy tests.
+
+Targeted new checks passed (24 scenarios), followed by two additional late-owner/
+manual-cycle uncertainty scenarios. Final fresh complete harness results and cleanup evidence are recorded below. Documentation and
+an ignored local interview note explain trade-offs. Coverage remains finite: no real
+provider/file generation, exactly-once effects, exhaustive fault matrix, historical
+per-attempt item attribution, performance/HA or spec 06 health/presence claims.
+
+
+Final `python3 scripts/check-spec05.py` exited 0 for
+`queuekit-spec05-bc624bd0a6fb`: 113 tests passed in 263.96s, pinned Ruff check/format,
+query plans and every spec 01–05 composed journey. The report returned a mock URL;
+GET/list showed batch 33.33%, SIGKILL/recovery produced a replacement beginning at B,
+and public Store history showed lease_expired then completed. Migration gating,
+liveness and safe 503 checks passed. The harness independently confirmed removal
+of all owned containers, volumes, network and unique image. Incremental project
+containers/volumes/network were separately confirmed absent; the shared development
+image tag was retained. An earlier snapshot passed 111 tests but stopped at the test
+Ruff line-length issue; it also cleaned up. Only the 113-test final snapshot is
+completion evidence. Source Ruff and diff whitespace checks passed. No runtime code
+changed after that snapshot; final updates record evidence and reconcile comments.

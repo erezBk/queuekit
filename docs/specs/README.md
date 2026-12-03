@@ -1,11 +1,10 @@
 # Implementation spec roadmap
 
-Status: six behavioral milestones accepted, plus environment readiness. Specs 00–04
-are implemented and verified. The user’s 2026-12-03 implementation request authorized
-spec 04 D1–D6 and expanded controls. Its fresh harness passed 87 tests, Ruff, query
-plans, Compose journeys and independently confirmed cleanup; see its completion
-evidence. Spec 05 is drafted for review; D1–D6 and its expanded verification controls await
-confirmation. Specs 05–06 remain future work, without implementation authorization.
+Status: specs 00–05 are implemented and verified. The fresh spec 05 harness passed
+113 tests, Ruff, query plans, all Compose journeys and independently confirmed cleanup. The user
+requested implementation and explicitly approved expanded seams and bounded item
+gates on 2026-12-03, superseding its draft-only handoff. Spec 06 remains future work
+without implementation authorization. See each spec's completion evidence.
 
 ## Purpose and authority
 

@@ -521,3 +521,27 @@ HTTP/Store/wire/Broker/process controls, superseding the earlier draft-only hand
 - No schema/dependency/public endpoint changes. Recovery cannot undo external side
   effects or prove execution stopped at expiry. Retain duplicate-effect, native
   returned-message priority, single-maintenance and deferred PENDING-repair limits.
+
+## Spec 05 — report execution and durable batch prefixes (2026-12-03)
+
+Direct implementation was requested; proposed real-service seams and bounded item
+gates were explicitly approved. Reuse common submission and existing schema; initialize
+only batches at zero in the atomic INSERT. Reports simulate a uniform 3–5s action
+and return a mock URL; no generated file or provider effect.
+
+Store only one sequential completed prefix, with a 0.2s mock action per item. A
+job-first lock and post-lock DB time authorize expected N→N+1 under the current
+unexpired token, or confirm the same owner's duplicate N+1. Absolute count writes
+would permit skipped work. Fresh locked reconciliation after uncertain COMMIT permits
+only checkpoint retry at N or confirmation at N+1; keep the returned action and never
+replay it in that attempt. Ownership change/expiry stops progression, inconsistent
+prefixes fail visibly. Existing heartbeat/readiness/watchdog bounds remain active.
+
+Keep final checkpoint separate from completion. Completion rejects incomplete batches
+and derives the summary from immutable payload length. The extra commit preserves
+observable 100% before finalization and the agreed recovery case. Every replacement
+claim costs an attempt; exhaustion remains FAILED at 100%. Manual retry resets to
+zero; waiting cancellation preserves progress. Add no historical prefix snapshots,
+item rows or attempt endpoint, accepting limited past-item attribution. Checkpoints
+support resumption, not exactly-once effects. Spec 06 and deferred features stay out
+of scope. See spec 05 for fresh evidence and finite coverage limitations.

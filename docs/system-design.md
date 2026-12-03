@@ -1,7 +1,7 @@
 # Current System Design
 
-Status: full-system design with incremental delivery. Specs 00–03 have application
-implementation; later lifecycle features remain planned. This document consolidates
+Status: full-system design with incremental delivery. Specs 00–05 have application
+implementation and recorded verification; spec 06 remains planned. This document consolidates
 agreed behavior, including future behavior; implemented scope is distinguished below.
 
 ## How to maintain this document
@@ -878,3 +878,35 @@ work through bounded drain; abandoned claims remain charged for recovery. Broker
 interruption does not prevent DB-only housekeeping or a valid already-claimed action.
 No schema changes, exactly-once effects, maintenance replication/health expansion,
 PENDING prompt repair or report/batch execution are included.
+
+## Spec 05 implementation — reports and resumable batches (2026-12-03)
+
+The direct implementation request supersedes the spec 05 draft handoff; expanded
+verification seams and bounded item controls were explicitly approved separately.
+All four validated types now share submission/idempotency/scheduling/outbox paths.
+Batch INSERT initializes completed_item_count=0 atomically; non-batch stays NULL.
+No migration, dependency or endpoint is added.
+
+Mock reports wait uniformly 3–5s and return a mock file URL; no file exists by this
+contract. Batches process stable ordered opaque values sequentially with 0.2s per
+item, starting at the durable prefix. `Store.checkpoint(id,token,expected)` locks the
+job before DB wall time, permits only N→N+1 or same-owner confirmation of N+1, and
+returns confirmed/lost. `reconcile_checkpoint` takes the same fresh lock and can
+also return retryable for N. Both require current unexpired PROCESSING ownership.
+Invalid type/bounds are rejected; inconsistent retained prefixes fail visibly.
+Checkpointing changes no lease, lifecycle, result, history or claim budget.
+
+After write uncertainty the live worker retains the completed action and its
+expected prefix. It pauses progression, serializes reconciliation with the original
+transaction and retries only the write if the same unexpired owner remains at N.
+A later owner or cycle cannot supply confirmation. Existing readiness, heartbeat,
+watchdog, outage and local lease bounds supervise item actions, writes and finalization.
+
+Completion locks the same job, rejects incomplete batches, and derives a full batch
+summary from immutable payload length. It never advances the prefix. Separate last
+checkpoint and completion commits preserve 100%-before-finalization states. Recovery
+preserves progress and charges each replacement claim, including finalization-only
+claims; exhaustion yields FAILED even at 100%. Manual reset starts at zero while
+retaining history; waiting cancellation preserves progress. No attempt checkpoint
+snapshots, item rows or public attempt endpoint. Action/checkpoint-gap repeats and
+future provider idempotency remain explicit limitations; spec 06 is untouched.

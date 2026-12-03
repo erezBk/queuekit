@@ -2,11 +2,11 @@
 
 ## Resume here
 
-- **Phase:** specs 00–04 implemented and verified; later milestones remain planning.
-- **Latest completed work:** [spec 04 evidence](specs/04-recover-safely-from-failures.md#completion-evidence-and-limitations): atomic expired-claim recovery, independent maintenance, renewal/outage reconciliation, supervised failure and bounded drain. Fresh `python3 scripts/check-spec04.py`: 87 passed (173.22s), Ruff, query plans, all Compose journeys and independently confirmed owned cleanup passed.
-- **Authorization:** user directly requested spec 04 implementation on 2026-12-03, superseding its earlier review-only handoff and authorizing D1–D6 and proposed verification scope.
-- **Awaiting input:** review [spec 05](specs/05-execute-reports-and-resumable-batches.md), starting with D1 (enable types and atomically initialize batch checkpoints), then D2–D6 and expanded verification controls. These are proposals; no spec 05 implementation or new tests are authorized.
-- **Next planned discussion:** after D1, review D2 checkpoint advance/uncertainty serialization; specs 05–06 remain unimplemented.
+- **Phase:** specs 00–05 implemented and verified; spec 06 remains planning.
+- **Latest work:** fresh `python3 scripts/check-spec05.py` passed 113 tests (263.96s), Ruff, query plans, all spec 01–05 Compose journeys and independently confirmed owned cleanup. See [spec 05](specs/05-execute-reports-and-resumable-batches.md#completion-evidence-and-limitations).
+- **Authorization:** user directly requested spec 05 implementation on 2026-12-03 and explicitly approved its proposed HTTP/real-process, Store/PostgreSQL and wire-fault test seams and bounded item gates. This supersedes the earlier draft-only handoff.
+- **Awaiting input:** none for spec 05. Implementation and verification are authorized.
+- **Next planned discussion:** spec 06 operational health/presence and submission readiness, after spec 05 evidence and commit. No spec 06 implementation is authorized.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
@@ -16,7 +16,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00–04 are implemented and verified with recorded real-service evidence. Later milestones still need their own specs. Database authority, transactional
+The original two-day budget is historical. Specs 00–05 have recorded real-service evidence. Spec 06 still needs its own spec. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 

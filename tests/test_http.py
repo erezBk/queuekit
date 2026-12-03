@@ -213,12 +213,12 @@ def test_original_schedule_is_normalized_and_retained_for_key_comparison(api):
     webhook = {"type": "webhook", "payload": {"url": "https://example.com", "data": {}}}
     status, job, _ = request(api, "/jobs", webhook)
     assert status == 201 and job["type"] == "webhook"
-    for unsupported in (
+    for supported in (
         {"type": "report", "payload": {"report_type": "sales", "parameters": {}}},
         {"type": "batch", "payload": {"items": [1]}},
     ):
-        status, error, _ = request(api, "/jobs", unsupported)
-        assert (status, error["error"]["code"]) == (422, "unsupported_job_type")
+        status, job, _ = request(api, "/jobs", supported)
+        assert status == 201 and job["type"] == supported["type"]
 
 
 def test_invalid_json_constants_and_unstorable_strings_are_validation_errors(api):

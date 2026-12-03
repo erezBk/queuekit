@@ -197,7 +197,7 @@ def test_manual_batch_retry_resets_checkpoint_without_deleting_history():
         await store.register_worker(worker)
         await store.claim(job.id, worker, token)
         await store.fail(job.id, token, ERROR)
-        # Future batch fixture; batch submission remains unsupported in this release.
+        # Legacy migrated-row fixture verifies reset independently of submission.
         async with await psycopg.AsyncConnection.connect() as control:
             await control.execute(
                 "UPDATE jobs SET type='batch',payload=%s,completed_item_count=1 WHERE id=%s",

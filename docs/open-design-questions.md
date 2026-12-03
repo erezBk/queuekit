@@ -351,3 +351,15 @@ resume, manual reset and full-checkpoint exhaustion behavior remain agreed.
 Historical checkpoint snapshots are proposed for omission, not newly agreed;
 real external-action key scope remains deferred. No implementation/new tests are
 authorized by generation. Spec 06 and deferred Q3 retain their existing scope.
+
+## Spec 05 implementation resolution — 2026-12-03
+
+The direct implementation request supersedes the draft handoff above; the user
+separately approved all proposed test seams and bounded item controls. Report/batch
+submission, one-step conditional checkpoints, locked uncertainty reconciliation,
+sequential prefix resumption, incomplete-completion rejection and full-prefix
+exhaustion/manual reset are implemented. Existing schema and progress model suffice;
+no historical item/checkpoint snapshots or public attempt endpoint are added. This
+resolves their current-milestone scope, accepting the diagnostic limitation. Future
+provider idempotency keys and spec 06 health/presence remain open. General byte
+ceilings, Q3 and the other deferred operational features remain deferred.

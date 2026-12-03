@@ -112,3 +112,26 @@ array/count with Pydantic; treat values as opaque sequential mock units. No item
 fields or nested schemas. Original object-only API proposal is superseded; checkpoint,
 progress and retry semantics remain unchanged. General request-size limits are separate.
 See [API contract](09-api-contract.md#validation-refinement-pydantic-and-mock-batch-scope).
+
+## Spec 05 concrete implementation — 2026-12-03
+
+The user requested implementation and explicitly approved the proposed real-service
+verification seams and item gates. This resolves the historical implementation-open
+entries above. Use the existing prefix column and outer 1–10-value validation; add
+no item/history schema. `Store.checkpoint(id, token, expected)` advances only one
+item or confirms the same already-committed step. Fresh locked reconciliation checks
+the same unexpired owner before confirming N+1 or permitting a write retry at N.
+Unexpected counts are invariant failures; ownership loss stops the caller.
+
+The worker uses the retained job/token to checkpoint each 0.2s mock item before
+starting the next. It never repeats a returned action merely because its checkpoint
+COMMIT reply was lost. Heartbeat/watchdog and readiness supervise the entire loop.
+Completion separately requires the durable count equal the total and derives the
+summary; it cannot create progress. Automatic failure/recovery preserves prefixes,
+manual reset clears them, and waiting cancellation retains them. A finalization-only
+replacement still costs a claim; full-prefix exhaustion remains FAILED.
+
+Historical per-attempt prefix snapshots and an attempt HTTP endpoint are omitted:
+current jobs expose progress and existing history exposes claims/outcomes. This avoids
+schema/API scope at the accepted cost of no historical per-attempt item attribution.
+Real external-action key scope stays deferred. See spec 05 for finite evidence.

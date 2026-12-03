@@ -17,11 +17,12 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main(*, spec02=False, spec03=False, spec04=False):
+def main(*, spec02=False, spec03=False, spec04=False, spec05=False):
+    spec04 = spec04 or spec05
     spec03 = spec03 or spec04
     spec02 = spec02 or spec03
     token = uuid4().hex[:12]
-    milestone = "04" if spec04 else "03" if spec03 else "02" if spec02 else "01"
+    milestone = "05" if spec05 else "04" if spec04 else "03" if spec03 else "02" if spec02 else "01"
     project = f"queuekit-spec{milestone}-{token}"
     env = dict(
         os.environ,
@@ -174,6 +175,11 @@ def main(*, spec02=False, spec03=False, spec04=False):
 
         if spec04:
             from spec04_demo import run
+
+            run(compose, http)
+
+        if spec05:
+            from spec05_demo import run
 
             run(compose, http)
 

@@ -312,3 +312,11 @@ ensuring cleared ownership. Already cancelled is unchanged. Commit failure/uncer
 returns 503 with cancellation-specific possible-commit/GET/safe-resend guidance.
 No command receipt or request-internal reconciliation is added. Existing broker
 outages do not prevent a DB-acknowledged cancellation. See spec 03 for evidence.
+
+## Spec 05 implementation supersedes temporary type restrictions
+
+The user requested spec 05 implementation and separately confirmed expanded real
+verification seams on 2026-12-03. All four types now accept immediate/future schedules.
+Report returns only a mock file_url with null progress. Batch returns the agreed
+checkpoint-derived progress and full summary after conditional completion. Earlier
+unsupported report/batch release notes are historical. No new HTTP endpoint or model.
