@@ -5,8 +5,8 @@
 - **Phase:** specs 00–02 implemented and verified; later milestones remain planning.
 - **Latest completed work:** [spec 02](specs/02-schedule-fail-and-retry.md#completion-evidence-and-limitations): scheduled email/webhook, independent scheduler, failure/backoff/exhaustion and guarded manual retry. Fresh `python3 scripts/check-spec02.py`: 53 passed (76.49s), Ruff and all composed demonstrations/owned cleanup passed.
 - **Authorization:** user requested spec 02 and explicitly approved D1–D6 plus HTTP/Store/wire-fault controls on 2026-12-03. No later milestone implementation is authorized.
-- **Awaiting input:** none for completed spec 02; no spec 03 proposal has been presented or accepted.
-- **Next planned discussion:** prepare/review spec 03 (inspect/control queued work) when requested; keep future recommendations and test controls distinct from agreement.
+- **Awaiting input:** [spec 03 draft](specs/03-inspect-and-control-queued-work.md): D1 proposes validated list queries, rejecting duplicate/unknown query keys, and existing indexes pending EXPLAIN evidence. D2–D5 and new verification controls are also unaccepted; no implementation authorized.
+- **Next planned discussion:** review spec 03 D1 first, then D2–D5 and verification controls; listing/cancellation public behavior is already agreed, concrete new proposals are not.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 

@@ -293,3 +293,14 @@ Earlier open implementation statements are historical where superseded by specs
 00–02. Expired-lease recovery/full outage matrix, later job types, diagnostic health,
 listing/cancellation/priority demonstration, input ceilings and deferred PENDING
 repair remain outside this milestone. No later implementation is authorized.
+
+## Spec 03 planning handoff
+
+[Spec 03](specs/03-inspect-and-control-queued-work.md) is drafted at the user's
+request. Listing/pagination, cancellation and priority policy remain previously
+agreed. Concrete D1–D5 are proposals: query validation/plans, cancel serialization
+and summary/body handling, uncertain-cancel guidance/stale prompts, continuing the
+interim body-limit gap, and deterministic verification controls. None is marked
+resolved by drafting. Review D1 first as recorded in the resume pointer; new test
+controls require confirmation before tests are written. No application implementation
+is authorized. Specs 00–02 and deferred Q3 remain unchanged.

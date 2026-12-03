@@ -109,3 +109,13 @@ all spec 01+02 Compose demonstrations passed. Independent Docker queries confirm
 no owned containers/network/volumes/image remained. Default backoff persistence
 checks ran with 30s base; composed demo used base 1s/poll 0.1s. No recovery/HA or
 production deterministic-outcome claim is made.
+
+## Spec 03 planning
+
+Codex used the small-project-plan skill to read the verified spec 02 baseline,
+existing Store/Broker/API and test harness, and authoritative design/API records.
+It drafted listing, cancellation, race/uncertainty and priority acceptance criteria,
+with alternatives and explicitly unaccepted D1–D5/verification controls. It updated
+the roadmap, resume pointer and open-question handoff. No application code/tests,
+dependency changes, runtime checks, subagents or external messages were used.
+Prior spec 02 evidence is attributed to its recorded run, not a new verification.
