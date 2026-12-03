@@ -1,3 +1,48 @@
-# Placeholder: configure API, worker, relational database, and queue/cache.
-# No runnable services have been defined yet.
-services: {}
+name: queuekit
+
+services:
+  postgres:
+    image: postgres:19.0-bookworm@sha256:f8b826440669ad283328d2ac8326682539eddd91867904ad5abf4ec19269d241
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-queuekit}
+      POSTGRES_USER: ${POSTGRES_USER:-queuekit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-queuekit_local_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  rabbitmq:
+    image: rabbitmq:4.4.1@sha256:081a2fa04e33290157429b45fd6ec58ac4ed4007d7851fdc33d9d18f626699d7
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-queuekit}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-queuekit_local_broker}
+      RABBITMQ_NODENAME: rabbit@rabbitmq
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_running]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  app:
+    build: .
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-queuekit}
+      PGUSER: ${POSTGRES_USER:-queuekit}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-queuekit_local_db}
+      RABBITMQ_USER: ${RABBITMQ_USER:-queuekit}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-queuekit_local_broker}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    profiles: [tools]
+volumes:
+  postgres_data:
+  rabbitmq_data:

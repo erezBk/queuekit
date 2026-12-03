@@ -705,3 +705,13 @@ Batch payload.items is an array of 1–10 arbitrary JSON values with no per-item
 or object-shape validation, superseding the earlier object-only rule. Checkpoints
 use array position. Remaining general body/other string limits are separate; no
 implementation authorized. See [API refinement](design-questions/09-api-contract.md#validation-refinement-pydantic-and-mock-batch-scope).
+
+## Spec 00 environment baseline
+
+Setup-only version/client/tooling unknowns above are superseded by
+[the selected tooling record](specs/00-tooling.md): Python 3.15.2, PostgreSQL 19.0,
+RabbitMQ 4.4.1, Psycopg 3.3.9, aio-pika 10.2.3, FastAPI/Pydantic, uv and Yoyo.
+Use native priority 1–3 unchanged; quorum queue, disabled delivery limit,
+reject-publish overflow, no TTL/length cap, persistent mandatory confirmed
+publication. Application protocols and persistence interfaces remain open.
+Only disposable environment probes are implemented by spec 00.

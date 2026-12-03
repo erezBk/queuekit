@@ -245,3 +245,10 @@ concurrency protocol remains unaccepted. See [S12 proposal](design-questions/08-
 Other open implementation contracts: DB clock/isolation/locking, query plans and
 bounded health probes. No specs, application implementation or exact test seams
 are authorized by these design agreements. The resume pointer controls discussion order.
+
+## Spec 00 setup resolution
+
+Version/client/tooling/priority-mapping setup items in Q6/Q7 above are resolved by
+[the spec 00 tooling record](specs/00-tooling.md). Future application protocol,
+receive capacity, unresolved-delivery timeout, SQL concurrency and public test
+seams remain open. Setup checks do not establish their correctness.

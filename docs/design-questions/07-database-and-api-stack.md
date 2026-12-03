@@ -68,3 +68,11 @@ still requires verification of real PostgreSQL transaction/concurrency behavior.
 
 User redirected the next discussion to four-table schema design: jobs, job_attempts,
 outbox and workers. Queue protocol follow-ups remain open and are parked for now.
+
+## Spec 00 implementation selection
+
+The user's spec 00 implementation request authorizes setup choices. Selected
+Psycopg 3 binary/pool, Yoyo SQL-first migrations, uv, Python 3.14 and the pinned API
+stack; see [tooling record](../specs/00-tooling.md) for exact versions, alternatives,
+compatibility sources and evidence links. This supersedes the setup-only open
+items above; persistence interfaces, SQL ownership/clock mechanics remain open.

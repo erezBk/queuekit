@@ -390,3 +390,14 @@ To be recorded from actual implementation trade-offs before submission.
 - Reuse immutable type/payload/priority for comparison; avoids duplicated JSON snapshots,
   canonical hashes or extra tables/indexes. Editing those inputs later would require
   revisiting preservation. Storage accepted; atomic concurrency protocol still proposed.
+
+## Environment tooling (spec 00)
+
+Selected under the setup implementation request: Python 3.15.2, PostgreSQL 19.0,
+RabbitMQ 4.4.1, uv lock/install, Psycopg 3.3.9 binary/pool, aio-pika 10.2.3,
+FastAPI 0.165.1 / Pydantic 2.14.4, Uvicorn 0.55.0, Yoyo 9.0.0 SQL migrations,
+pytest 9.2.0 and Ruff 0.17.6. See [compatibility and alternatives](docs/specs/00-tooling.md).
+Quorum priority maps 1–3 identically; persistent mandatory confirmed publishing,
+no TTL/length limit, reject-publish overflow, and disabled broker delivery limit
+preserve current transport contracts. Returned-message exception stands. These
+setup choices do not settle application claim, reconnect, shutdown or test seams.
