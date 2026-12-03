@@ -318,3 +318,11 @@ Controlled Store/wire/process/Broker checks cover races, ambiguity, stale prompt
 and scoped priority; see spec 03 for final results. Body/string ceilings remain
 unresolved (D4); offset scale, native returned-message exceptions and deferred
 recovery/PENDING repair retain their prior scope. No later implementation authorized.
+
+## Spec 04 draft handoff — 2026-12-03
+
+[Spec 04](specs/04-recover-safely-from-failures.md) records proposed recovery and
+expanded outage/drain verification. D1–D6 and new controls await review; no later
+implementation is authorized. Begin with D1 selection/serialization, then review
+remaining choices individually. Existing timing defaults and spec 01–03 agreements
+remain accepted; this draft does not reopen them or promote deferred Q3.
