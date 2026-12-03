@@ -910,3 +910,11 @@ claims; exhaustion yields FAILED even at 100%. Manual reset starts at zero while
 retaining history; waiting cancellation preserves progress. No attempt checkpoint
 snapshots, item rows or public attempt endpoint. Action/checkpoint-gap repeats and
 future provider idempotency remain explicit limitations; spec 06 is untouched.
+
+## Spec 06 planning handoff — 2026-12-03
+
+[Spec 06](specs/06-operate-and-submit-the-system.md) is drafted from the verified
+spec 05 baseline. Existing health/presence contracts remain agreed; D1–D6 operational
+mechanics, retention choice and expanded verification are unaccepted proposals.
+The resume pointer starts review with presence supervision. This handoff does not
+add implementation authorization or settle the surfaced worker-total discrepancy.

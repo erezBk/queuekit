@@ -3,10 +3,10 @@
 ## Resume here
 
 - **Phase:** specs 00–05 implemented and verified; spec 06 remains planning.
-- **Latest work:** fresh `python3 scripts/check-spec05.py` passed 113 tests (263.96s), Ruff, query plans, all spec 01–05 Compose journeys and independently confirmed owned cleanup. See [spec 05](specs/05-execute-reports-and-resumable-batches.md#completion-evidence-and-limitations).
-- **Authorization:** user directly requested spec 05 implementation on 2026-12-03 and explicitly approved its proposed HTTP/real-process, Store/PostgreSQL and wire-fault test seams and bounded item gates. This supersedes the earlier draft-only handoff.
-- **Awaiting input:** none for spec 05. Implementation and verification are authorized.
-- **Next planned discussion:** spec 06 operational health/presence and submission readiness, after spec 05 evidence and commit. No spec 06 implementation is authorized.
+- **Latest work:** [Spec 06](specs/06-operate-and-submit-the-system.md) drafted from verified spec 05 implementation `5716414` and evidence commit `8589d7a`; no fresh runtime verification performed during drafting.
+- **Authorization:** user requested spec 06 generation only; no implementation or new tests authorized.
+- **Awaiting input:** spec 06 D1 recommends serialized supervised presence reports, immediate mode updates and separate ownership renewal, with configurable 10s reports/30s freshness. This proposal and expanded seams are not yet accepted.
+- **Next planned discussion:** review D1 first, then D2 bounded probes/cleanup, D3 counts/reasons, D4 retention, D5 logs and D6 delivery gate one at a time. Exact API worker-total discrepancy is surfaced under D3.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
@@ -16,7 +16,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00–05 have recorded real-service evidence. Spec 06 still needs its own spec. Database authority, transactional
+The original two-day budget is historical. Specs 00–05 have recorded real-service evidence. Spec 06 is drafted; operational protocols and expanded seams await review. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 

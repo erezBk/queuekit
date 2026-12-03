@@ -363,3 +363,13 @@ no historical item/checkpoint snapshots or public attempt endpoint are added. Th
 resolves their current-milestone scope, accepting the diagnostic limitation. Future
 provider idempotency keys and spec 06 health/presence remain open. General byte
 ceilings, Q3 and the other deferred operational features remain deferred.
+
+## Spec 06 draft handoff — 2026-12-03
+
+[Spec 06](specs/06-operate-and-submit-the-system.md) drafts agreed health/presence
+and delivery closure. D1–D6 and expanded diagnostic/log/lifecycle seams remain
+proposals, beginning with D1 per the resume pointer. Bounded cancellation/cleanup,
+read-only passive broker inspection, exact reason codes and retained worker history
+need review. Older health prose mentions a worker total absent from the exact API
+model; D3 proposes following the exact model without adding a field. No runtime
+implementation or new tests are authorized. Deferred features remain deferred.
