@@ -45,8 +45,10 @@ class Store:
                 yield conn
 
     async def submit(self, submission, key=None):
-        if submission.type != "email":
-            raise Rejection(422, "unsupported_job_type", "This release supports email jobs only.")
+        if submission.type not in ("email", "webhook"):
+            raise Rejection(
+                422, "unsupported_job_type", "This release supports email and webhook jobs only."
+            )
         candidate = uuid4()
         async with self.connection() as conn:
             # Existing-key resolution precedes new-work eligibility; validation precedes this call.
@@ -55,24 +57,22 @@ class Store:
                 if existing:
                     return existing, False
             now = (await (await conn.execute("SELECT clock_timestamp() AS now")).fetchone())["now"]
-            if submission.scheduled_at is not None and submission.scheduled_at > now:
-                raise Rejection(
-                    422, "unsupported_schedule", "Future scheduling is not available yet."
-                )
+            scheduled = submission.scheduled_at is not None and submission.scheduled_at > now
             row = await (
                 await conn.execute(
                     """INSERT INTO jobs (id,type,payload,status,priority,max_attempts,
                     requested_scheduled_at,available_at,created_at,idempotency_key)
-                VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (idempotency_key) DO NOTHING RETURNING *""",
                     (
                         candidate,
                         submission.type,
                         Jsonb(submission.payload),
+                        "scheduled" if scheduled else "pending",
                         submission.priority,
                         self.settings.max_attempts,
                         submission.scheduled_at,
-                        now,
+                        submission.scheduled_at if scheduled else now,
                         now,
                         key,
                     ),
@@ -84,12 +84,35 @@ class Store:
                     raise psycopg.OperationalError("Concurrent key winner could not be resolved")
                 result = existing, False
             else:
-                await conn.execute(
-                    "INSERT INTO outbox (id,job_id,created_at) VALUES (%s,%s,%s)",
-                    (uuid4(), candidate, now),
-                )
+                if not scheduled:
+                    await self._intent(conn, candidate, now)
                 result = Job.from_row(row), True
         return result  # connection context has confirmed COMMIT
+
+    async def _intent(self, conn, job_id, now):
+        await conn.execute(
+            "INSERT INTO outbox (id,job_id,created_at) VALUES (%s,%s,%s)",
+            (uuid4(), job_id, now),
+        )
+
+    async def promote_due(self, limit=20):
+        async with self.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    """SELECT id FROM jobs WHERE status='scheduled'
+                AND available_at<=statement_timestamp() ORDER BY available_at,id
+                LIMIT %s FOR UPDATE SKIP LOCKED""",
+                    (limit,),
+                )
+            ).fetchall()
+            promoted = 0
+            for candidate in rows:
+                row, now = await self._locked(conn, candidate["id"])
+                if row["status"] == "scheduled" and row["available_at"] <= now:
+                    await conn.execute("UPDATE jobs SET status='pending' WHERE id=%s", (row["id"],))
+                    await self._intent(conn, row["id"], now)
+                    promoted += 1
+        return promoted
 
     async def _existing(self, conn, submission, key):
         row = await (
@@ -243,6 +266,90 @@ class Store:
             ):
                 return "completed"
             return "owned" if self._claim_state(row, now, token).kind == "owned" else "lost"
+
+    async def fail(self, job_id, token, error):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            if self._claim_state(row, now, token).kind != "owned":
+                return False
+            exhausted = row["attempts"] == row["max_attempts"]
+            available = (
+                row["available_at"]
+                if exhausted
+                else self.settings.retry_deadline(now, row["attempts"])
+            )
+            cursor = await conn.execute(
+                """UPDATE job_attempts SET outcome='failed',error=%s,outcome_recorded_at=%s
+                WHERE ownership_token=%s AND job_id=%s AND retry_cycle=%s
+                AND attempt_number=%s AND outcome IS NULL""",
+                (Jsonb(error), now, token, job_id, row["retry_cycle"], row["attempts"]),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("Owned job has no unresolved matching attempt")
+            await conn.execute(
+                """UPDATE jobs SET status=%s,error=%s,result=NULL,finished_at=%s,
+                available_at=%s,ownership_token=NULL,lease_expires_at=NULL WHERE id=%s""",
+                (
+                    "failed" if exhausted else "scheduled",
+                    Jsonb(error),
+                    now if exhausted else None,
+                    available,
+                    job_id,
+                ),
+            )
+        return True
+
+    async def reconcile_failure(self, job_id, token):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            attempt = await (
+                await conn.execute(
+                    "SELECT * FROM job_attempts WHERE ownership_token=%s AND job_id=%s",
+                    (token, job_id),
+                )
+            ).fetchone()
+            # History proves this outcome even after promotion, another claim or manual retry.
+            if attempt and attempt["outcome"] == "failed":
+                return "failed"
+            if self._claim_state(row, now, token).kind != "owned":
+                return "lost"
+            if (
+                not attempt
+                or attempt["outcome"] is not None
+                or attempt["retry_cycle"] != row["retry_cycle"]
+                or attempt["attempt_number"] != row["attempts"]
+            ):
+                raise RuntimeError("Owned job has no unresolved matching attempt")
+            return "owned"
+
+    async def retry(self, job_id, expected_retry_cycle):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            if row is None:
+                raise Rejection(404, "job_not_found", "Job was not found.")
+            if row["status"] != "failed" or row["retry_cycle"] != expected_retry_cycle:
+                raise Rejection(
+                    409,
+                    "retry_conflict",
+                    "Job cannot be retried for this cycle.",
+                    {
+                        "current_status": row["status"],
+                        "current_retry_cycle": row["retry_cycle"],
+                    },
+                )
+            updated = await (
+                await conn.execute(
+                    """UPDATE jobs SET status='pending',retry_cycle=retry_cycle+1,attempts=0,
+                available_at=%s,result=NULL,error=NULL,started_at=NULL,finished_at=NULL,
+                ownership_token=NULL,lease_expires_at=NULL,
+                completed_item_count=CASE WHEN type='batch' THEN 0 ELSE NULL END
+                WHERE id=%s RETURNING *""",
+                    (now, job_id),
+                )
+            ).fetchone()
+            await self._intent(conn, job_id, now)
+            result = Job.from_row(updated)
+        return result
 
     async def pending_intents(self, limit=20):
         async with self.connection() as conn:

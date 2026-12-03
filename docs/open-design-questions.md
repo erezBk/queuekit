@@ -1,6 +1,6 @@
 # Open Design Questions
 
-## Current resolution override — spec 01
+## Current resolution override — specs 01–02
 
 On 2026-12-03 the user accepted all spec 01 recommendations and its proposed
 behavioral seams, authorizing incremental implementation. See the [concrete protocol
@@ -8,8 +8,10 @@ record](specs/01-submit-and-complete.md#implementation-authorization-and-concret
 and [system design](system-design.md#spec-01-implementation-and-accepted-protocols).
 This supersedes older statements below that spec 01 SQL/transport protocols,
 timeout/drain defaults, cross-field constraints, UUID variant or seams remain open.
-Q1 and Q4 concrete mechanics are resolved for spec 01; Q2 scheduler/retry mechanics
-and expanded spec 04 recovery/outage verification remain later work. Q3 stays deferred.
+Q1 and Q4 concrete mechanics are resolved through spec 02. The user explicitly
+approved spec 02 D1–D6 and verification controls on 2026-12-03; Q2 scheduler/failure/
+manual-retry mechanics are implemented as described in the resolution below.
+Expanded recovery/outage verification remains spec 04. Q3 stays deferred.
 D9 accepts an interim absence of a general body ceiling, without inventing limits.
 No job/worker/history cleanup is implemented. Full diagnostic health/presence and
 future external-effect idempotency policies remain open for their milestones.
@@ -94,7 +96,7 @@ Related: [queue responsibility](design-questions/01-job-source-of-truth.md),
 
 ## Q2. Should delayed retries and initially scheduled jobs share one scheduling path?
 
-Status: shared path agreed. Concrete scheduler mechanics remain open.
+Status: shared path and concrete scheduler mechanics resolved by spec 02 D1–D6.
 
 Recovery sets SCHEDULED with a future available_at when attempts remain; initially
 scheduled jobs use the same waiting state. A scheduler atomically changes due jobs
@@ -103,9 +105,10 @@ Recovery delay is measured from its persisted recovery transition. Exhausted job
 become FAILED without automatic republication.
 
 A timestamp is an earliest start, not a guarantee. Recovery and scheduling are
-responsibilities placed in the single maintenance process. Still open: database clock
-semantics, polling and concurrent selection/locking details. Retry defaults of
-30s/60s without jitter are agreed; jitter is deferred. Queue
+responsibilities placed in the single maintenance process. Spec 02 implements 1s
+configurable polling, locked 20-row due batches, SKIP LOCKED and post-lock DB wall
+time, with atomic pending/intent writes. Recovery-specific protocols remain spec 04.
+Retry defaults of 30s/60s without jitter are implemented; jitter is deferred. Queue
 acknowledgement remains Q1 and is not resolved by choosing this scheduling path.
 
 Related: [retry transitions](design-questions/03-retry-policy.md#follow-up-what-should-failure-and-recovery-transitions-look-like).
@@ -269,10 +272,35 @@ Version/client/tooling/priority-mapping setup items in Q6/Q7 above are resolved 
 receive capacity, unresolved-delivery timeout, SQL concurrency and public test
 seams remain open. Setup checks do not establish their correctness.
 
-## Spec 02 planning handoff
+## Spec 02 implementation resolution
 
-[Spec 02](specs/02-schedule-fail-and-retry.md) proposes concrete scheduling, failure/
-retry transactions, ambiguity handling and deterministic verification controls.
-D1–D6 remain unaccepted; Q2 scheduler mechanics are not resolved by the draft.
-Resume with D1 as recorded in the assignment plan. Existing lifecycle/API agreements
-and spec 01 concrete protocols remain authoritative. No new implementation.
+User requested [spec 02](specs/02-schedule-fail-and-retry.md) and explicitly approved
+D1–D6 plus HTTP/Store/wire-fault verification controls on 2026-12-03. This supersedes
+the planning handoff that marked those choices unaccepted. Q2 scheduler mechanics
+are resolved for this milestone: configurable 1s polls, 20 due rows ordered by
+available_at/id, SKIP LOCKED and post-lock wall-time recheck, atomic pending/intent.
+Scheduler and publisher run independently under maintenance supervision.
+
+Q1/Q4 failure ambiguity uses a fresh locked job read before matching attempt history;
+only confirmed unresolved valid ownership authorizes another failure write. Finalized
+history proves an outcome after later state advancement. Guarded manual retry retains
+the original cycle across uncertain requests and returns 503 with possible-commit
+guidance, without receipt storage or replaying prior success. Backoff defaults 30s/60s,
+current positive finite base, fixed multiplier 2 and stored per-job budget; overflow
+fails startup/new-job configuration or rolls back legacy failure mutation safely.
+
+Earlier open implementation statements are historical where superseded by specs
+00–02. Expired-lease recovery/full outage matrix, later job types, diagnostic health,
+listing/cancellation/priority demonstration, input ceilings and deferred PENDING
+repair remain outside this milestone. No later implementation is authorized.
+
+## Spec 03 planning handoff
+
+[Spec 03](specs/03-inspect-and-control-queued-work.md) is drafted at the user's
+request. Listing/pagination, cancellation and priority policy remain previously
+agreed. Concrete D1–D5 are proposals: query validation/plans, cancel serialization
+and summary/body handling, uncertain-cancel guidance/stale prompts, continuing the
+interim body-limit gap, and deterministic verification controls. None is marked
+resolved by drafting. Review D1 first as recorded in the resume pointer; new test
+controls require confirmation before tests are written. No application implementation
+is authorized. Specs 00–02 and deferred Q3 remain unchanged.

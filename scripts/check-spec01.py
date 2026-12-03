@@ -17,14 +17,17 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(*, spec02=False):
     token = uuid4().hex[:12]
-    project = f"queuekit-spec01-{token}"
+    milestone = "02" if spec02 else "01"
+    project = f"queuekit-spec{milestone}-{token}"
     env = dict(
         os.environ,
         QUEUEKIT_IMAGE=f"queuekit-check:{token}",
         QUEUEKIT_PORT="0",
         QUEUEKIT_QUEUE=f"queuekit.check.{token}",
+        QUEUEKIT_RETRY_BASE_SECONDS="1" if spec02 else "30",
+        QUEUEKIT_SCHEDULER_INTERVAL="0.1" if spec02 else "1",
     )
     command = ["docker", "compose", "-p", project, "-f", str(ROOT / "docker-compose.yml")]
 
@@ -104,6 +107,8 @@ def main():
             "-T",
             "-e",
             "PGDATABASE=queuekit_spec01_tests",
+            "-e",
+            "QUEUEKIT_RETRY_BASE_SECONDS=30",
             "app",
             "python",
             "-m",
@@ -150,6 +155,11 @@ def main():
         wait_complete(waiting["id"])
         print("PASS broker-independent submission and retained-intent completion", flush=True)
 
+        if spec02:
+            from spec02_demo import run
+
+            run(compose, http)
+
         compose("stop", "-t", "10", "postgres", "rabbitmq")
         assert http("/health/live")[:2] == (200, {"status": "alive"})
         status, response, _ = http("/jobs", body, "spec01-db-outage")
@@ -170,7 +180,7 @@ def main():
             else:
                 raise AssertionError("A failed migration allowed API startup")
         print("PASS migration failure prevents application startup", flush=True)
-        print(f"PASS spec 01 isolated verification ({project})", flush=True)
+        print(f"PASS spec {milestone} isolated verification ({project})", flush=True)
     except BaseException:
         subprocess.run(command + ["ps", "-a"], cwd=ROOT, env=env, timeout=20)
         subprocess.run(command + ["logs", "--tail=60"], cwd=ROOT, env=env, timeout=20)

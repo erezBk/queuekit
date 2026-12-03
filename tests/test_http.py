@@ -207,15 +207,18 @@ def test_original_schedule_is_normalized_and_retained_for_key_comparison(api):
     assert status == 201
     assert request(api, "/jobs", dict(EMAIL, scheduled_at=None), key)[:2] == (200, job)
     future = dict(EMAIL, scheduled_at="2099-01-01T00:00:00Z")
-    status, error, _ = request(api, "/jobs", future, str(uuid4()))
-    assert (status, error["error"]["code"]) == (422, "unsupported_schedule")
-    # A rejected request must not retain a key binding.
-    future_key = str(uuid4())
-    assert request(api, "/jobs", future, future_key)[0] == 422
-    assert request(api, "/jobs", EMAIL, future_key)[0] == 201
+    status, scheduled, _ = request(api, "/jobs", future, str(uuid4()))
+    assert status == 201 and scheduled["status"] == "scheduled"
+    assert scheduled["attempts"] == 0 and scheduled["started_at"] is None
     webhook = {"type": "webhook", "payload": {"url": "https://example.com", "data": {}}}
-    status, error, _ = request(api, "/jobs", webhook)
-    assert (status, error["error"]["code"]) == (422, "unsupported_job_type")
+    status, job, _ = request(api, "/jobs", webhook)
+    assert status == 201 and job["type"] == "webhook"
+    for unsupported in (
+        {"type": "report", "payload": {"report_type": "sales", "parameters": {}}},
+        {"type": "batch", "payload": {"items": [1]}},
+    ):
+        status, error, _ = request(api, "/jobs", unsupported)
+        assert (status, error["error"]["code"]) == (422, "unsupported_job_type")
 
 
 def test_invalid_json_constants_and_unstorable_strings_are_validation_errors(api):
@@ -339,6 +342,10 @@ def test_liveness_and_safe_503_during_database_outage():
         assert "same Idempotency-Key" in response["error"]["message"]
         status, response, _ = request(base, f"/jobs/{uuid4()}")
         assert (status, response["error"]["code"]) == (503, "service_unavailable")
+        status, response, _ = request(base, f"/jobs/{uuid4()}/retry", {"expected_retry_cycle": 1})
+        assert (status, response["error"]["code"]) == (503, "service_unavailable")
+        assert "same expected_retry_cycle" in response["error"]["message"]
+        assert "may have committed" in response["error"]["message"]
         # Malformed input still validates before any persistence attempt.
         assert request(base, "/jobs", dict(EMAIL, priority=True))[0] == 422
 
@@ -430,3 +437,23 @@ def test_worker_stops_local_completion_when_renewal_cannot_confirm_ownership(api
                 worker.wait(timeout=3)
             logs.seek(0)
             print(logs.read())
+
+
+def test_retry_requires_strict_cycle_and_reports_missing_or_ineligible_job(api):
+    _, job, _ = request(api, "/jobs", EMAIL)
+    route = f"/jobs/{job['id']}/retry"
+    for body in (
+        {},
+        {"expected_retry_cycle": True},
+        {"expected_retry_cycle": "1"},
+        {"expected_retry_cycle": 0},
+        {"expected_retry_cycle": 1, "extra": 1},
+    ):
+        status, response, _ = request(api, route, body)
+        assert (status, response["error"]["code"]) == (422, "validation_error")
+    status, response, _ = request(api, route, {"expected_retry_cycle": 1})
+    assert (status, response["error"]["code"]) == (409, "retry_conflict")
+    assert response["error"]["details"] == {"current_status": "pending", "current_retry_cycle": 1}
+    status, response, _ = request(api, f"/jobs/{uuid4()}/retry", {"expected_retry_cycle": 1})
+    assert (status, response["error"]["code"]) == (404, "job_not_found")
+    assert request(api, "/jobs/not-a-uuid/retry", {"expected_retry_cycle": 1})[0] == 422

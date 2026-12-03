@@ -1,9 +1,9 @@
 # QueueKit
 
 Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
-execution transport. Spec 01 implements immediate mock email submission, durable
-idempotency, publication, leased execution and successful completion. Later specs
-add scheduling, failure/retry, listing/cancellation, recovery, reports/batches and
+execution transport. Specs 01–02 implement immediate/scheduled mock email and webhook
+jobs, durable idempotency, leased execution, exponential failure retry and guarded
+manual retry. Later specs add listing/cancellation, recovery, reports/batches and
 operational health. There is no frontend.
 
 ## Run
@@ -63,9 +63,46 @@ docker compose down
 
 Do not use `down -v` on development storage to fix startup problems. Workers stop
 receiving and drain current work for up to 15 seconds while renewing ownership.
-At the bound they stop local work; spec 01 does not recover abandoned claims.
+At the bound they stop local work; expired-lease recovery remains deferred to spec 04.
 
-## Verify spec 01
+## Scheduling and retry
+
+Add an aware RFC3339 `scheduled_at` to email or webhook submissions. Future jobs
+remain `scheduled` with zero attempts until DB eligibility; omitted/null/past dates
+are immediately `pending`. Webhooks accept `{"url":"https://example.com/hook","data":{}}`,
+sleep 1–2 seconds and simulate 80% success / 20% failure without outbound HTTP.
+Success returns `{"status_code":200}`. A failure retains a safe error while waiting;
+the next claim clears it. The default three total claims have 30s then 60s backoff.
+
+After `failed`, start one new cycle with the cycle number retrieved from GET:
+
+```sh
+curl -i http://localhost:8000/jobs/JOB_UUID/retry \
+  -H 'Content-Type: application/json' \
+  -d '{"expected_retry_cycle":1}'
+```
+
+A successful command returns `200` with the reset Job. A stale/ineligible command
+returns `409 retry_conflict` with current status/cycle. Retry preserves ID, payload,
+priority, original schedule, stored budget, key binding and historical attempts.
+On `503`, the command may have committed: GET the job, and retain the original
+`expected_retry_cycle` if resending. Never refresh it automatically.
+
+## Verify specs 01 and 02
+
+```sh
+python3 scripts/check-spec02.py
+```
+
+This runs the full suite and all spec 01 demonstrations, plus scheduled completion,
+injected fail-once success, three-claim exhaustion, guarded manual retry, and
+broker-down scheduler restart/promotion with eventual restored delivery. The demo
+uses base 1s and poll 0.1s; Store tests separately prove default 30s/60s deadlines.
+Only the test worker entry point injects outcomes keyed by ID/cycle/attempt;
+production entry points keep independent random outcomes and real 1–2s delays.
+
+The original baseline command remains available:
+
 
 ```sh
 python3 scripts/check-spec01.py
@@ -125,6 +162,8 @@ Edit `.env` before Compose startup. Time values are seconds; defaults:
 | `QUEUEKIT_DB_TIMEOUT` | 5 | Persistence deadline, including commit |
 | `QUEUEKIT_BROKER_TIMEOUT` | 5 | Broker operations/close |
 | `QUEUEKIT_RETRY_INTERVAL` | 1 | Dependency reconnect/idle polling |
+| `QUEUEKIT_SCHEDULER_INTERVAL` | 1 | Due scan interval, up to 20 rows per transaction |
+| `QUEUEKIT_RETRY_BASE_SECONDS` | 30 | Exponential backoff base; multiplier 2, no jitter |
 | `QUEUEKIT_LEASE_SECONDS` | 30 | DB ownership lease |
 | `QUEUEKIT_HEARTBEAT_SECONDS` | 10 | Renewal interval |
 | `QUEUEKIT_LEASE_MARGIN` | 1 | Conservative local ownership margin |
@@ -132,7 +171,10 @@ Edit `.env` before Compose startup. Time values are seconds; defaults:
 | `QUEUEKIT_DRAIN_SECONDS` | 15 | Worker shutdown drain |
 
 Intervals must be finite and positive; heartbeat must be shorter than lease minus
-margin. A longer timeout/outage/drain setting never extends ownership. Application
+margin. Retry deadlines must fit the timestamp range; invalid configured budgets/delays
+fail startup, and unrepresentable legacy attempts roll back without partial writes.
+Existing jobs keep their budget and use current delay settings for future failures.
+A longer timeout/outage/drain setting never extends ownership. Application
 SQL statement/lock waits are capped at three seconds; migration execution is capped
 at 60 seconds. Psycopg cancellation cleanup can add up to ten bounded seconds after
 an operation deadline. An independent lease watchdog stops local handler progression
@@ -155,7 +197,11 @@ locked test/lint dependencies and runs as a non-root user.
 
 ## Architecture and current limits
 
-Submission commits the job and one outbox intent together. Unique-key INSERT
+Immediate submission commits the job and one outbox intent together. Future submission
+commits only a scheduled row. A separate maintenance scheduler locks up to 20 due
+rows with SKIP LOCKED, rechecks DB wall time after locking, and atomically promotes
+each to pending with an intent. Its independent supervised task continues during
+broker outages. Unique-key INSERT
 arbitrates concurrent keys; a separate fresh SELECT compares original input using
 JSONB equality and UTC-normalized original schedule. Mutable eligibility time is
 never used as original input. PostgreSQL is the authority; API submission does not
@@ -171,15 +217,14 @@ and uncertain-write reconciliation lock that same job row and check ownership
 against a wall-clock sample taken after lock acquisition. Completion saves job and
 attempt outcome together. A local monotonic deadline conservatively bounds work.
 
-Only email and omitted/null/past schedules are accepted in this release. Valid
-unsupported types return `422 unsupported_job_type`; new future schedules return
-`422 unsupported_schedule`. Invalid fields/types/JSON/keys/UUIDs use the agreed
+Email and webhook support immediate and future schedules. Report/batch submissions
+remain `422 unsupported_job_type`. Invalid fields/types/JSON/keys/UUIDs use the agreed
 `422 validation_error` envelope. Strings must be valid Unicode without NUL, because
 PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
 or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
 
-Automatic/manual retry, scheduler, cancellation/listing, reports/batches, expired-
-lease recovery, worker presence updates and diagnostic `/health` remain later work;
+Cancellation/listing, reports/batches, expired-lease recovery, worker presence
+updates and diagnostic `/health` remain later work;
 these routes do not return placeholder success. A crashed/abandoned processing job
 can remain stranded until spec 04. No exactly-once external effects, PENDING prompt-
 loss repair, HA, DLQ or fairness/aging guarantee is claimed. Worker identity rows

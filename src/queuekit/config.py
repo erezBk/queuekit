@@ -3,6 +3,7 @@
 import math
 import os
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,8 @@ class Settings:
     drain_seconds: float = 15
     email_delay_min: float = 1
     email_delay_max: float = 3
+    scheduler_interval: float = 1
+    retry_base_seconds: float = 30
     max_attempts: int = 3
     queue: str = "queuekit.jobs"
     broker_host: str = "rabbitmq"
@@ -31,13 +34,25 @@ class Settings:
             self.lease_margin,
             self.outage_wait,
             self.drain_seconds,
+            self.scheduler_interval,
+            self.retry_base_seconds,
         )
         if any(not math.isfinite(value) or value <= 0 for value in values) or self.max_attempts < 1:
             raise ValueError("Timeouts, intervals and attempt budget must be positive")
+        self.retry_deadline(datetime.now(UTC), max(1, self.max_attempts - 1))
         if not 1 <= self.email_delay_min <= self.email_delay_max <= 3:
             raise ValueError("Mock email delay must stay within 1–3 seconds")
         if self.heartbeat_seconds >= self.lease_seconds - self.lease_margin:
             raise ValueError("Heartbeat must be shorter than lease minus safety margin")
+
+    def retry_deadline(self, now, attempt):
+        try:
+            delay = math.ldexp(self.retry_base_seconds, attempt - 1)
+            if not math.isfinite(delay):
+                raise OverflowError
+            return now + timedelta(seconds=delay)
+        except (OverflowError, ValueError) as exc:
+            raise ValueError("Retry deadline cannot be represented") from exc
 
     @classmethod
     def from_env(cls):
@@ -53,6 +68,8 @@ class Settings:
                 "lease_margin",
                 "outage_wait",
                 "drain_seconds",
+                "scheduler_interval",
+                "retry_base_seconds",
                 "email_delay_min",
                 "email_delay_max",
             )

@@ -16,7 +16,9 @@ from psycopg import sql
 
 
 @asynccontextmanager
-async def commit_fault(token, operation="INSERT", table="job_attempts", field="ownership_token"):
+async def commit_fault(
+    token, operation="INSERT", table="job_attempts", field="ownership_token", *, rollback=False
+):
     lock_id = uuid4().int % (2**62)
     suffix = uuid4().hex
     function = sql.Identifier(f"fault_{suffix}")
@@ -31,10 +33,17 @@ async def commit_fault(token, operation="INSERT", table="job_attempts", field="o
         BEGIN
             IF NEW.{} = {} THEN
                 PERFORM pg_advisory_xact_lock({});
+                {}
             END IF;
             RETURN NEW;
         END $fn$
-    """).format(function, sql.Identifier(field), sql.Literal(str(token)), sql.Literal(lock_id))
+    """).format(
+            function,
+            sql.Identifier(field),
+            sql.Literal(str(token)),
+            sql.Literal(lock_id),
+            sql.SQL("RAISE EXCEPTION 'controlled commit rollback';" if rollback else ""),
+        )
     )
     await admin.execute(
         sql.SQL("""
@@ -67,7 +76,7 @@ async def commit_fault(token, operation="INSERT", table="job_attempts", field="o
                     if not forwarded.is_set():
                         writer.write(data)
                         await writer.drain()
-                    elif b"COMMIT" in data:
+                    elif b"COMMIT" in data or b"controlled commit rollback" in data:
                         finished.set()
                         return
 

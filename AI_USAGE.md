@@ -67,3 +67,55 @@ covers scheduling, mock webhook failure/backoff/exhaustion and guarded manual re
 with explicit proposed protocols, alternatives and deterministic verification controls.
 The resume pointer and roadmap link were updated. No new recommendations were
 treated as accepted; no application code/tests or runtime checks were performed.
+
+## Spec 02 implementation
+
+After the explicit implementation request, Codex read spec 02 and the existing
+Store/worker/maintenance/harness. The user explicitly approved D1–D6 and the new
+verification controls. Codex implemented scheduling, typed webhook failure,
+ownership-checked failure history/backoff/exhaustion, guarded manual retry and
+independent maintenance supervision without schema or dependency changes.
+
+Tests use approved public HTTP/real processes and production Store with PostgreSQL.
+Only test worker startup injects mock webhook outcomes by ID/cycle/attempt; real
+1–2s delays remain. The wire proxy was extended to controlled rollback after COMMIT
+reply loss, verifying failure, scheduler and manual-retry behavior in both outcomes.
+Review caught a retry hazard: after failed reconciliation the worker must stay in
+reconciliation mode before issuing another finalization write. The finalization
+loop now enforces that, preserving the local action result without rerunning it.
+
+Execution corrections: mounting the whole repository over /app masked the image's
+virtual environment with host binaries. Formatting uses a /workspace mount instead;
+fresh verification uses a built source snapshot without mounts. No subagents,
+external messages, dependency upgrades, CI platform or deployment service were used.
+The full fresh command and results are recorded in spec 02; finite fault coverage
+does not claim exactly-once external effects, automatic crash recovery or full HA.
+
+The first fresh broker-outage demonstration exposed a narrowed-exception regression:
+ChannelInvalidStateError inherits RuntimeError, outside AMQPException. Worker and
+publisher now explicitly retry that expected closed-channel condition while keeping
+unrelated RuntimeError failures visible. The full fresh command was rerun after the
+correction; final evidence below/spec 02 distinguishes it from the failed run.
+
+All application checks and composed journeys passed on the corrected run. Teardown
+then showed Compose down excludes detached one-off run containers. The demo now
+owns its controlled worker in a context manager, stopping/removing that exact ID
+on success or failure before project cleanup. The leftover owned container/network/
+image were removed, and the fresh command was rerun to verify the complete cleanup.
+
+Final fresh verification: `python3 scripts/check-spec02.py`, exit 0, project
+`queuekit-spec02-19f0c1c3db08`: 53 tests passed in 76.49s, Ruff check/format passed,
+all spec 01+02 Compose demonstrations passed. Independent Docker queries confirmed
+no owned containers/network/volumes/image remained. Default backoff persistence
+checks ran with 30s base; composed demo used base 1s/poll 0.1s. No recovery/HA or
+production deterministic-outcome claim is made.
+
+## Spec 03 planning
+
+Codex used the small-project-plan skill to read the verified spec 02 baseline,
+existing Store/Broker/API and test harness, and authoritative design/API records.
+It drafted listing, cancellation, race/uncertainty and priority acceptance criteria,
+with alternatives and explicitly unaccepted D1–D5/verification controls. It updated
+the roadmap, resume pointer and open-question handoff. No application code/tests,
+dependency changes, runtime checks, subagents or external messages were used.
+Prior spec 02 evidence is attributed to its recorded run, not a new verification.

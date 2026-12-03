@@ -1,6 +1,6 @@
 # Current System Design
 
-Status: full-system design with incremental delivery. Specs 00 and 01 have application
+Status: full-system design with incremental delivery. Specs 00–02 have application
 implementation; later lifecycle features remain planned. This document consolidates
 agreed behavior, including future behavior; implemented scope is distinguished below.
 
@@ -18,6 +18,9 @@ into decisions. Split this document only when its size makes navigation difficul
 - [Open question register](open-design-questions.md): unresolved cross-topic contracts.
 
 ## Spec 01 implementation and accepted protocols
+
+The release-scope statements in this section describe spec 01 historically;
+spec 02 below supersedes its temporary scheduling/type/retry limitations.
 
 User authorized implementation and accepted D1–D9 and the HTTP/persistence/transport
 verification seams on 2026-12-03. The [protocol record](specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
@@ -67,6 +70,54 @@ Scheduler/retry/recovery, presence and diagnostic health remain future milestone
 an abandoned processing job may stay stranded until spec 04. The broader lifecycle
 sections below describe the final agreed design, not additional implemented routes.
 
+## Spec 02 implementation and accepted protocols
+
+User requested implementation and explicitly accepted D1–D6 and additional real
+HTTP/Store/wire-fault verification controls on 2026-12-03. See [spec 02](specs/02-schedule-fail-and-retry.md).
+Email and webhook now support immediate and future submission. DB wall time inside
+submission determines scheduled versus pending; only pending gets an initial intent.
+Immutable requested_scheduled_at remains unchanged through promotion and retries.
+Report/batch submissions stay explicitly unsupported until spec 05.
+
+The scheduler polls every configurable 1s, selects at most 20 due rows ordered by
+available_at/id with FOR UPDATE SKIP LOCKED, then rechecks status and clock_timestamp()
+after locking. The indexed candidate scan uses statement_timestamp() as a conservative
+cutoff; the post-lock sample authorizes the transition. Pending transition and one
+fresh outbox intent commit atomically. No broker I/O occurs inside these transactions.
+Scheduler and publisher run as independent supervised tasks in one maintenance role;
+expected dependency failures retry with bounded pauses, unexpected task exit fails
+the role, and shutdown is bounded. Broker outages cannot block DB-only promotion.
+
+Mock webhook sleeps 1–2s and independently chooses success with probability 0.8,
+or a typed simulated failure with probability 0.2; no HTTP is sent. Only that typed
+failure becomes Job.error. Infrastructure/programming faults and cancellation do
+not become business failures. The existing heartbeat/watchdog/drain covers both actions
+and both finalization paths. A test-only worker entry point injects outcomes by
+ID/cycle/committed attempt; production entry points expose no outcome controls.
+
+Failure locks the job before sampling wall time, checks unexpired token ownership,
+and finalizes its unresolved cycle/attempt-matched history and job together. It
+clears ownership, retains started_at and attempts, keeps result null, and either
+schedules exponential backoff or records terminal FAILED. Defaults are 30s/60s,
+three total claims. Backoff uses current configurable positive finite base with fixed
+multiplier 2, without jitter; budget remains snapshotted per job. Startup validates
+representable new-job deadlines; legacy overflow rolls back without partial writes.
+The error survives scheduling/promotion and clears only on the next committed claim.
+
+Failure commit ambiguity is reconciled on a fresh connection under the same job
+lock before reading token history. Recorded failure proves success even after later
+promotion/claim/manual retry; only unresolved matching history plus still-valid
+ownership permits another write. If reconciliation fails, keep reconciling without
+rerunning the action or issuing another mutation. Ownership loss/expiry stops work.
+
+POST /jobs/{id}/retry requires strict positive expected_retry_cycle. Locking serializes
+FAILED plus expected-cycle checks, increment/reset and immediate pending intent.
+It preserves identity, immutable input, stored budget and history; resets summaries,
+cycle timestamps, ownership and any batch checkpoint. Ambiguous commit returns 503:
+GET current job, and retain the original expected cycle if resending. Do not replay
+old success or infer another cycle is authorized. Full recovery remains spec 04;
+a crashed or unresolved PROCESSING job can still be stranded.
+
 ## Responsibilities and deployment
 
 | Responsibility | Agreed behavior | Still open |
@@ -77,7 +128,7 @@ sections below describe the final agreed design, not additional implemented rout
 | Outbox publisher | Retries outstanding publication intent; marks published after queue acceptance; may publish duplicates | Concurrent publishers need future coordination; one publisher implemented |
 | Worker | Claims atomically, executes only after claim commit, renews lease, and uses conditional ownership-checked updates | Later handler/checkpoint behavior and expanded spec 04 fault verification |
 | Recovery | Sole authority for lease-expiry transitions; periodically detects expired PROCESSING claims and conditionally schedules retry or records terminal failure | Concurrent scan/transition implementation; placed in maintenance, scan every 5s |
-| Scheduler | Makes due SCHEDULED jobs PENDING and creates outbox intent atomically | Polling, concurrency; placed in maintenance |
+| Scheduler | Makes due SCHEDULED jobs PENDING and creates outbox intent atomically | Implemented by spec 02; configurable 1s, batches of 20 with SKIP LOCKED |
 
 Agreed application process roles: API, execution worker, and one maintenance
 process, sharing a codebase and Docker image with distinct startup commands.
@@ -94,7 +145,7 @@ failure from blocking DB-only scheduling/recovery. Expected dependency failures 
 bounded retries; unexpected loop termination must be observed and cause visible
 failure/process restart rather than silent partial maintenance. Exact supervision,
 retry settings, startup commands and basic shutdown are implemented for spec 01 above;
-full scheduler/recovery supervision remains later work.
+scheduler supervision is implemented in spec 02; recovery remains later work.
 
 The agreed /health does not prove maintenance progress. Maintenance presence or
 progress reporting is explicitly deferred as a more-time improvement; no implicit
