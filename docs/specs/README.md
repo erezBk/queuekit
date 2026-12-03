@@ -1,9 +1,10 @@
 # Implementation spec roadmap
 
-Status: specs 00–05 have recorded completion evidence. Spec 06 implementation was
-requested and D1–D6 plus expanded test seams explicitly approved on 2026-12-03.
-Operational implementation is complete; the fresh final delivery gate is running.
-See each spec for results, source revisions and finite verification limits.
+Status: specs 00–06 are implemented and verified. Spec 06 was authorized with
+D1–D6 and expanded real-service seams on 2026-12-03. Final source `0de6aa1` passed
+126 tests, pinned Ruff, representative query plans, every Compose journey, retained-
+volume restart and independently confirmed success/failure cleanup. See each spec's
+completion record; prior milestone evidence remains historical.
 
 ## Purpose and authority
 

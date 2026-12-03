@@ -311,3 +311,18 @@ completes a fresh job on that current production worker before asserting its eve
 The failed gate independently cleaned up. This is a harness correction; runtime
 code and the 126-test suite are unchanged. Final completion still requires the
 corrected complete gate to exit successfully.
+
+
+Final complete `python3 scripts/check-spec06.py` exited 0 on source
+`0de6aa15715e3655161f9bd8c2d7f3f5b6ba55a5`, project
+`queuekit-spec06-89d6e4908a42`: 126 tests in 300.74s, pinned Ruff, 2,000-row listing/
+diagnostic plans, all spec 01–06 Compose journeys, production contextual logs,
+retained-volume restart/result/key binding, liveness/outage/migration gating, and
+independently confirmed cleanup. The reproducible live-one-off failure cleanup check
+also passed. A separate corrected operational demo passed all modes/log/restart
+checks and development-project cleanup. Earlier failed/interrupted gates remain
+historical. Runtime/harness/test files were unchanged during the successful final
+run; subsequent edits only close documentation. No network research, dependency
+upgrade, migration or external submission was performed. Finite race/fault tests,
+reported presence and local timing tolerances do not imply production SLO/HA,
+maintenance progress, bounded retained storage or exactly-once external effects.

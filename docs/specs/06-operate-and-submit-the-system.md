@@ -1,9 +1,9 @@
 # Spec 06 — Operate and submit the system
 
-Status: implementation requested and D1–D6 plus expanded real-service seams and
-test-only concurrency/stall controls explicitly approved on 2026-12-03. The original
-draft-only restriction below is historical and is superseded by that authorization.
-Final verification/evidence is in progress.
+Status: implemented and verified on 2026-12-03. The user requested implementation
+and explicitly approved D1–D6 and expanded real-service seams/controls. Final source
+`0de6aa1`; the complete fresh owned gate exited 0. Draft-only wording/proposals below
+are historical and superseded by that authorization and the implementation resolution.
 
 ## Outcome and baseline
 
@@ -234,12 +234,73 @@ jobs/key binding, then independently confirm removal of only owned resources.
 
 ## Completion evidence and limitations
 
-Implementation is recorded at `31d1e05`; approved targeted presence, health and
-process-log checks passed. Final fresh full-suite/Compose results are pending.
-Prior milestone evidence remains historical; it is not substituted for this gate.
-Known limitations remain: stale reported presence, independent observation times,
-unbounded retained history, single-node dependencies, no maintenance progress proof,
-no exactly-once external effects and deferred PENDING prompt-loss repair.
+Final source: `0de6aa15715e3655161f9bd8c2d7f3f5b6ba55a5` on `impl/spec-6`.
+Review scope: every changed/new file since baseline `6ed403b`, including runtime,
+configuration, harnesses, tests and submission docs (32 files at the source revision).
+The following closure commit changes documentation only.
+
+Executed from the repository root:
+
+```sh
+python3 scripts/check-spec06.py
+```
+
+Exit **0**, fresh project **queuekit-spec06-89d6e4908a42**:
+
+- **126 tests passed in 300.74s** against real PostgreSQL/RabbitMQ and separate roles.
+- Pinned Ruff lint passed; image format check passed (52 Python files).
+- Locked image build, empty owned volumes, migration replay twice and real startup passed.
+- Representative listing and diagnostic job/fresh-worker/unpublished-intent plans
+  ran over 2,000-row fixtures; owned plan database cleanup passed. Existing indexes
+  were retained; this establishes no production-scale latency guarantee.
+- All spec 01–05 Compose journeys passed: completion/idempotency, scheduling,
+  deterministic failure/retry/exhaustion/reset, listing/cancellation/priority,
+  dependency interruption/recovery, report results and resumable batch death/recovery.
+- Spec 06 passed idle/busy/draining/stale/replacement capacity, current production
+  worker claim/outcome logs, contextual events across all three roles and retained-
+  volume restart preserving the result and idempotency binding. Restart rediscovers
+  Docker's ephemeral host API port.
+- Broker-down durable acceptance/restored completion and diagnostic 503, DB-down
+  bounded diagnostic 503, independent live 200, safe persistence errors and migration-
+  failure startup gating passed. Liveness remains the API container probe.
+- `check-cleanup.py` passed a controlled verifier failure with a live owned one-off,
+  then independently confirmed container/volume/network/unique-image removal. The
+  final main project also independently confirmed all four inventories absent.
+
+A separate final-runtime operational demo passed modes, strict three-role log checks,
+retained restart and independent development-project cleanup. The shared development
+image tag was retained; all owned incremental project resources and earlier unique
+verification images were reconciled. A final aggregate inventory confirmed all six
+owned incremental/final projects and their unique verification images absent.
+Earlier failing/interrupted snapshots are
+recorded in AI_USAGE and are **not** substituted for the successful final gate.
+
+| Criterion | Executed evidence and review |
+| --- | --- |
+| 1 — identity/freshness | Public Store mode/repeat/stale tests and process periodic-report tests; UUID/start-time preservation and strict DB predicate reviewed; replacement capacity demonstrated. |
+| 2 — mode/shutdown | Held-action busy/drain and idle-exit process checks, earlier bounded drain regressions, kill/stale/replacement Compose journey, retained history. |
+| 3 — failure isolation | Real blocked row and late-server-write advisory-lock tests, retry after failure, visible unexpected reporter exit and prior DB-outage ownership regressions. |
+| 4 — exact HTTP | Real API exact-model/zero-count test plus composed unavailable/liveness checks; diagnostic 503 retains the model. |
+| 5 — honest counts | Duplicate/reserved RabbitMQ prompt checks, successful explicit zeroes and independent table-lock stats failure; reviewed all-six-status and unpublished-intent SQL. |
+| 6 — precedence | Busy-only healthy/draining-only degraded HTTP checks, missing queue degraded, dependency outages unavailable, broker-independent durable submission and restored delivery. Failed jobs remain in the completed regression dataset without independently degrading health. |
+| 7 — bounded collection | Two batches of eight stalled authenticated SQL requests, one shared probe connection per batch, HTTP under 6s test tolerance, socket closure within 2s further tolerance, then recovery; concurrent healthy calls, missing queue and composed outages. |
+| 8 — contextual logs | Gated and actual python-module worker output tests, payload/key absence, safe failure type/trace, and composed API/worker/maintenance job/publication/claim/outcome fields. Explicit per-event context reviewed for isolation. |
+| 9 — reproducibility | Complete fresh locked-image gate, all prior journeys, retained-volume restart, liveness-only container probe and success/failure owned cleanup. |
+| 10 — closure | README/config/examples, DECISIONS, AI_USAGE, test coverage and design/resume/register reconciliation; this source/command/result/review record. |
+
+Review fixed late uncertain reports overwriting newer modes, cancellation cleanup,
+idle shutdown reporting, concurrent collection response ownership, python-module
+logger names, ephemeral restart port discovery and interrupted one-off cleanup.
+No material finding remains within this milestone's agreed scope. No runtime or
+harness file changed after the successful final source snapshot.
+
+Finite checks do not prove every interleaving, OS scheduling or production scale.
+Timed freshness checks use margins; equality is enforced by the reviewed strict SQL
+predicate rather than a test synchronized to a DB microsecond. Reports may be stale;
+counts are independent observations; DB wall-clock correction is not separately
+handled. Probe subprocesses cost startup/connections. Registry/history growth,
+single-node dependencies, no maintenance-progress proof, no exactly-once external
+effects, deferred PENDING prompt-loss repair, DLQ and aging remain explicit limits.
 
 ## Implementation resolution — 2026-12-03
 

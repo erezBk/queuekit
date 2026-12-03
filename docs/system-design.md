@@ -962,3 +962,10 @@ This prevents a delayed busy report from replacing a newer idle/draining report
 without a new column or migration. The extra read costs one round trip. As with
 leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
 correction is not a separate operational feature in this assignment.
+
+
+Spec 06's fresh complete gate passed at source `0de6aa1`: 126 tests, pinned checks,
+listing/diagnostic query plans, all earlier composed journeys, production contextual
+logs, retained restart and independent owned cleanup. See its completion record
+for the acceptance map, review fixes, commands and finite limitations. All required
+milestones are closed; optional/deferred features remain outside delivered scope.

@@ -384,7 +384,7 @@ logs and the delivery harness are implemented. Follow the exact API's three fres
 mode counts; no worker-total field is added. Use one shared transient probe process
 per API process to isolate cancellation cleanup, at a five-second collection bound.
 The slot remains occupied until kill/reap; no driver cleanup tasks accumulate.
-README/API topic record exact limits and reason vocabulary. Final evidence is
-pending the fresh full gate; no acceptance is inferred from targeted test counts.
+README/API topic record exact limits and reason vocabulary. The fresh complete gate passed on source `0de6aa1`; see the spec 06 completion
+record for executed results, review scope and finite limitations.
 Registry/history growth, maintenance progress, general byte ceilings, Q3 and other
 explicitly deferred features remain deferred.

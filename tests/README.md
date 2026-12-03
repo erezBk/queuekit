@@ -195,3 +195,10 @@ before it locks the worker row. A newer draining report commits first, then the 
 statement is released: public worker counts must remain draining. This test failed
 before DB-time ordering protection was added. Presence stores a confirmed DB sample
 before issuing the write and rejects older samples on conflict.
+
+
+Final spec 06 evidence: source `0de6aa1`, fresh project
+`queuekit-spec06-89d6e4908a42`, `python3 scripts/check-spec06.py` exit 0;
+126 tests passed in 300.74s, Ruff/format, listing+diagnostic plans, all composed
+journeys, production role context, retained restart and independent success/failure
+cleanup. See the [full acceptance map](../docs/specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations).
