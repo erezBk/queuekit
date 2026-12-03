@@ -1,10 +1,13 @@
-"""One idle-gated delivery and one leased mock email at a time per worker process."""
+"""One idle-gated delivery and one leased mock action at a time per worker process."""
 
 import asyncio
 import logging
 import random
 import time
 from uuid import UUID, uuid4
+
+import psycopg
+from aio_pika.exceptions import AMQPException, ChannelInvalidStateError
 
 from queuekit.broker import Broker
 from queuekit.persistence import Store
@@ -17,10 +20,15 @@ class OwnershipLost(Exception):
     pass
 
 
+class SimulatedFailure(Exception):
+    error = {"code": "simulated_failure", "message": "Mock webhook failed."}
+
+
 class Worker:
-    def __init__(self, settings, stop):
+    def __init__(self, settings, stop, *, webhook_outcome=None):
         self.settings, self.stop = settings, stop
         self.store = Store(settings)
+        self.webhook_outcome = webhook_outcome
         self.id = uuid4()
         self.deadline = 0
         self.ready = asyncio.Event()
@@ -45,7 +53,7 @@ class Worker:
                 return claim
             except OwnershipLost:
                 raise
-            except Exception:
+            except psycopg.Error, TimeoutError, OSError:
                 if time.monotonic() + self.settings.retry_interval >= until:
                     raise
                 await asyncio.sleep(self.settings.retry_interval)
@@ -66,7 +74,7 @@ class Worker:
                     break
                 except OwnershipLost:
                     raise
-                except Exception:
+                except psycopg.Error, TimeoutError, OSError:
                     self.ready.clear()
                     if time.monotonic() + self.settings.retry_interval >= until:
                         raise OwnershipLost from None
@@ -87,34 +95,51 @@ class Worker:
         await self.ready.wait()
         return {"message_id": f"mock-email-{uuid4()}"}
 
-    async def finalize(self, job_id, token, result):
+    async def action(self, job):
+        if job.type == "email":
+            return await self.email()
+        if job.type != "webhook":
+            raise RuntimeError("Unsupported claimed job type")
+        await asyncio.sleep(random.uniform(1, 2))
+        await self.ready.wait()
+        success = self.webhook_outcome(job) if self.webhook_outcome else random.random() < 0.8
+        if not success:
+            raise SimulatedFailure
+        return {"status_code": 200}
+
+    async def finalize(self, job_id, token, result, *, failed=False):
+        mutate = self.store.fail if failed else self.store.complete
+        reconcile = self.store.reconcile_failure if failed else self.store.reconcile_completion
+        recorded = "failed" if failed else "completed"
         until = min(self.deadline, time.monotonic() + self.settings.outage_wait)
+        may_write = True
         while True:
             try:
                 await self.bounded(self.ready.wait())
                 async with asyncio.timeout_at(min(until, self.deadline)):
-                    if await self.store.complete(job_id, token, result):
-                        return True
+                    if may_write:
+                        if await mutate(job_id, token, result):
+                            return True
+                        may_write = False
+                    state = await reconcile(job_id, token)
+                if state == recorded:
+                    return True
+                if state == "lost":
                     return False
-            except Exception:
-                # Preserve the local result; never rerun the action to resolve a COMMIT.
-                try:
-                    async with asyncio.timeout_at(min(until, self.deadline)):
-                        state = await self.store.reconcile_completion(job_id, token)
-                    if state == "completed":
-                        return True
-                    if state == "lost":
-                        return False
-                except Exception:
-                    pass
-                if time.monotonic() + self.settings.retry_interval >= min(until, self.deadline):
-                    return False
-                await asyncio.sleep(self.settings.retry_interval)
+                # A fresh serialized read proved unresolved, valid ownership.
+                may_write = True
+            except psycopg.Error, TimeoutError, OSError:
+                # Until reconciliation succeeds, never issue another write or action.
+                may_write = False
+            if time.monotonic() + self.settings.retry_interval >= min(until, self.deadline):
+                return False
+            await asyncio.sleep(self.settings.retry_interval)
 
-    async def execute(self, job_id, token):
+    async def execute(self, job, token):
+        job_id = job.id
         self.ready.set()
         heartbeat = asyncio.create_task(self.heartbeat(job_id, token))
-        action = asyncio.create_task(self.email())
+        action = asyncio.create_task(self.action(job))
         watchdog = asyncio.create_task(self.watch_lease())
         finalization = None
         try:
@@ -123,17 +148,27 @@ class Worker:
             )
             if heartbeat in done or watchdog in done or time.monotonic() >= self.deadline:
                 raise OwnershipLost
-            result = await action
-            finalization = asyncio.create_task(self.finalize(job_id, token, result))
+            failed = False
+            try:
+                result = await action
+            except SimulatedFailure as exc:
+                result, failed = exc.error, True
+            finalization = asyncio.create_task(self.finalize(job_id, token, result, failed=failed))
             done, _ = await asyncio.wait(
                 (finalization, heartbeat, watchdog), return_when=asyncio.FIRST_COMPLETED
             )
             if heartbeat in done or watchdog in done:
                 raise OwnershipLost
             if await finalization:
-                log.info("completed worker_id=%s job_id=%s token=%s", self.id, job_id, token)
+                log.info(
+                    "outcome_recorded worker_id=%s job_id=%s token=%s failed=%s",
+                    self.id,
+                    job_id,
+                    token,
+                    failed,
+                )
             else:
-                log.warning("completion_not_confirmed worker_id=%s job_id=%s", self.id, job_id)
+                log.warning("outcome_not_confirmed worker_id=%s job_id=%s", self.id, job_id)
         finally:
             tasks = [heartbeat, action, watchdog] + ([finalization] if finalization else [])
             for task in tasks:
@@ -158,7 +193,7 @@ class Worker:
                     self.establish(started, claim.ttl)
             except OwnershipLost:
                 raise
-            except Exception:
+            except psycopg.Error, TimeoutError, OSError:
                 claim = await self.resolve(job_id, token, until)
             if claim.kind != "pending":
                 break
@@ -172,7 +207,7 @@ class Worker:
             if time.monotonic() >= self.deadline:
                 raise OwnershipLost
             log.info("claimed worker_id=%s job_id=%s token=%s", self.id, job_id, token)
-            await self.execute(job_id, token)
+            await self.execute(claim.job, token)
         else:
             log.info("duplicate_disposition job_id=%s state=%s", job_id, claim.kind)
             await broker.acknowledge(message)
@@ -190,7 +225,14 @@ class Worker:
                             await pause(self.stop, self.settings.retry_interval)
                         elif not self.stop.is_set():
                             await self.delivery(broker, message)
-            except Exception as exc:
+            except (
+                psycopg.Error,
+                TimeoutError,
+                OSError,
+                AMQPException,
+                ChannelInvalidStateError,
+                OwnershipLost,
+            ) as exc:
                 log.warning("worker_pause worker_id=%s error=%s", self.id, type(exc).__name__)
                 await pause(self.stop, self.settings.retry_interval)
 

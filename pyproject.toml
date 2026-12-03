@@ -28,3 +28,5 @@ testpaths = ["tests"]
 
 [tool.ruff.per-file-target-version]
 "scripts/check-spec01.py" = "py311"
+"scripts/check-spec02.py" = "py311"
+"scripts/spec02_demo.py" = "py311"

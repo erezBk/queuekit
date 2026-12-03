@@ -9,7 +9,7 @@ from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from queuekit.models import Job, Rejection, Submission
+from queuekit.models import Job, Rejection, RetryRequest, Submission
 from queuekit.persistence import Store
 
 app = FastAPI(title="QueueKit", docs_url=None, redoc_url=None)
@@ -48,7 +48,12 @@ async def validation_handler(request, exc):
 async def unavailable_handler(request, exc):
     log.warning("persistence_unavailable method=%s", request.method)
     message = "Persistence is temporarily unavailable."
-    if request.method == "POST":
+    if request.method == "POST" and request.url.path.endswith("/retry"):
+        message = (
+            "Retry may have committed. GET the current job; if resending, retain "
+            "the same expected_retry_cycle."
+        )
+    elif request.method == "POST":
         message = (
             "Submission may have committed. Retry the same input with the same Idempotency-Key."
         )
@@ -100,3 +105,8 @@ async def retrieve(job_id: UUID):
     if job is None:
         raise Rejection(404, "job_not_found", "Job was not found.")
     return job
+
+
+@app.post("/jobs/{job_id}/retry", response_model=Job)
+async def retry(job_id: UUID, body: RetryRequest):
+    return await store.retry(job_id, body.expected_retry_cycle)

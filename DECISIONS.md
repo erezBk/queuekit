@@ -1,7 +1,8 @@
 # Design Decisions
 
-Architectural decisions are recorded as agreed; concrete implementation details
-remain open where indicated.
+Architectural decisions are recorded as agreed. Spec 00–02 implementation records
+below supersede earlier pending protocol statements; later-milestone details remain
+open where indicated.
 
 ## 1. Job Pickup Strategy
 
@@ -435,3 +436,30 @@ setup choices do not settle application claim, reconnect, shutdown or test seams
 - Prefer real-service behavior checks to internal mocks. Uncertain COMMIT tests use
   a wire proxy plus a deferred DB trigger barrier; simple exception injection would
   miss an original transaction still committing. There is no HA/performance claim.
+
+## Spec 02 implementation (2026-12-03)
+
+- User requested implementation and explicitly approved D1–D6 and real HTTP/Store/
+  wire-fault verification with test-only startup outcome injection.
+- Future email/webhook rows commit without intent; a configurable 1s scheduler locks
+  up to 20 due candidates ordered available_at/id with SKIP LOCKED, rechecks DB wall
+  time after locks and commits pending plus fresh intent. No schema changes. Bounded
+  batches accept delayed eligibility under backlog; no latency SLA or priority change.
+- Scheduler/publisher are independent supervised maintenance tasks. Broker reconnect
+  cannot stall DB promotion; unexpected task exit is visible, dependency errors retry.
+- Typed webhook simulated failure is distinct from cancellation/infrastructure/faults.
+  Default action remains 1–2s with independent 80/20 random outcome and no outbound
+  HTTP. Production has no deterministic outcome API/payload/env switches.
+- Failure atomically finalizes current unexpired owner attempt and job. Stored budget
+  counts committed claims; default three claims mean 30s then 60s backoff. Positive
+  finite base is configurable, multiplier fixed 2, no jitter. Existing jobs keep budget
+  but use current delay configuration; unrepresentable deadlines fail without partial writes.
+- Ambiguous finalization retains the local action outcome. Fresh reconciliation locks
+  job before history; recorded history proves failure after later state advancement.
+  No additional write until unresolved history and valid ownership are confirmed.
+- Manual retry locks FAILED plus expected cycle and atomically resets/increments/creates
+  intent. Preserves identity/original input/key/budget/history; resets checkpoint too.
+  Ambiguous commit returns 503 with GET/same-cycle guidance. Accept lack of command
+  response replay rather than adding receipt storage or authorizing another cycle.
+- Crash/expired-lease recovery and full outage coverage remain spec 04; later types,
+  list/cancel/priority demonstration and diagnostic health remain later milestones.

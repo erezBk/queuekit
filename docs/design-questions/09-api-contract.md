@@ -283,3 +283,16 @@ values; reject them with 422 validation_error rather than reporting DB unavailab
 Nonfinite JSON numbers are invalid. No new body/string size ceiling is imposed.
 The final API still includes later job types/routes; their temporary rejection is
 specific to this incomplete release. See spec 01 for implementation evidence.
+
+## Spec 02 supported scope and retry errors
+
+Explicit implementation request and approval of spec 02 D1–D6/verification controls
+supersede spec 01's temporary future-schedule and webhook rejection. Email/webhook
+now accept immediate/future schedules. Report/batch stay unsupported until spec 05.
+POST /jobs/{id}/retry accepts only strict expected_retry_cycle >=1; acknowledged
+commit returns 200 full Job. Missing jobs return 404; stale/ineligible 409 includes
+current_status/current_retry_cycle; malformed UUID/body returns 422. Broker outage
+does not reject durable retry. DB-unavailable/unconfirmed POST retry returns 503
+with possible-commit guidance: GET current Job and retain the original expected
+cycle if resending. This intentionally neither replays old success nor silently
+refreshes the precondition. Scheduling/retry never change original key comparison.

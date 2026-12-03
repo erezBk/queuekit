@@ -1,10 +1,10 @@
 # Behavioral verification
 
-Spec 01's public HTTP, production persistence and production transport seams were
-accepted on 2026-12-03. Run all checks on fresh owned resources:
+Spec 01's seams and spec 02's additional operations, D1–D6 and deterministic
+worker startup controls were explicitly accepted on 2026-12-03. Run all checks on fresh owned resources:
 
 ```sh
-python3 scripts/check-spec01.py
+python3 scripts/check-spec02.py
 ```
 
 Host dependencies: Python 3.11+ and Docker/Compose. The command builds the locked
@@ -19,10 +19,10 @@ never a cleanup target. No internal mocks or in-memory dependencies are used.
 | --- | --- | --- |
 | Submission/retrieval/validation | Separate real API process over HTTP; full Job, defaults, nullable fields, invalid JSON/fields/types/key/UUID, original schedule normalization and temporary scope | No load/body-size or frontend claims |
 | Idempotency | HTTP and real DB concurrent same/mixed-key requests, keyless independence, completed replay and conflict | No key cleanup/reuse policy |
-| Atomic persistence | Production Store operations; job/intent rollback, one claim/attempt under contention, rejected/rolled-back claims, ordered full outbox candidates before limit | No later retry/scheduler mutation coverage |
+| Atomic persistence | Production Store operations; job/intent rollback, one claim/attempt under contention, rejected/rolled-back claims, ordered full outbox candidates before limit | Recovery remains spec 04 |
 | Ownership | Wrong/expired token renewal/completion rejection; post-lock DB wall-clock sampling; nonpending/missing classification; pending ignores mutable available_at | No expired-lease recovery implementation |
 | Commit ambiguity | Real wire proxy forwards COMMIT then drops caller connection, while deferred trigger blocks original server transaction; fresh Store reconciliation waits, recognizes outcome and does not duplicate job/attempt/result | Does not model all OS/network partition modes or prove exactly-once external effects |
-| Completion | Separate API, worker, publisher processes with real DB/broker and normal 1–3s mock action | Email only |
+| Completion | Separate API, worker, publisher processes with real DB/broker and normal 1–3s mock action | Mock actions only |
 | Transport | Production Broker with real quorum queue; mandatory return is not positive confirmation; unresolved delivery survives close and is redelivered | No broker HA or exhaustive nack/timeout fault matrix |
 | Interruption | Real worker subprocess; next prompt remains broker-selectable; short lease renews during drain; short drain and blocked renewal leave processing without false success | Broader outage/recovery scenarios belong to spec 04 |
 | Deployment/outages | Fresh image without mounts; safe repeat migration; all three Compose roles; broker-independent submission/reconnect; both dependencies stopped while liveness works; failed migration blocks API startup | No full diagnostic health, worker presence or performance claims |
@@ -43,8 +43,32 @@ docker compose -p DISPOSABLE_PROJECT run --rm --no-deps -T app \
 ```
 
 The six required assignment test areas remain: submission/retrieval, completion,
-failure/retry, cancellation, idempotency and priority. Spec 01 covers the first,
-second and fifth, with safety checks; specs 02/03 add the remaining areas. Ordering
+failure/retry, cancellation, idempotency and priority. Specs 01–02 cover submission, completion, failure/retry and idempotency, with
+safety checks; spec 03 adds cancellation and the full priority demonstration. Ordering
 of outbox candidates here does not close the full spec 03 priority demonstration.
 Spec 00 probes in scripts/ verify environment compatibility/restart persistence,
 not application lifecycle behavior. No CI platform was introduced.
+
+## Spec 02 verification
+
+- Store: future email/webhook boundaries, concurrent promotions, intent rollback;
+  exact persisted 30s/60s delays, three-claim budget, history/summary preservation,
+  expired/wrong/repeated owner rejection, missing/mismatched-attempt rollback,
+  guarded concurrent/stale cycles, batch checkpoint reset and legacy deadline overflow.
+- Wire faults: committed and rolled-back COMMIT reply loss for failure, promotion
+  and manual retry. Lock barriers preserve serialization; reconciliation recognizes
+  historical failure even after manual retry. Scheduler rescans cannot duplicate intent.
+- HTTP/real processes: scheduled completion, injected fail-once and exhausted
+  webhooks, manual cycle success, immutable key replay, strict command validation,
+  safe DB-unavailable guidance, renewable failure drain and bounded cancellation.
+- Composed demo: restart maintenance while broker is stopped, observe durable due
+  promotion and accept manual retry, restore broker and observe completion. Uses
+  base 1s/poll 0.1s; default-delay assertions run separately with base 30s.
+
+`tests/controlled_worker.py` is a test-only entry point. It injects a set of failed
+(ID, cycle, committed attempt) tuples at startup. There are no payload switches,
+API controls or production outcome environment variables. Both production and test
+webhooks retain 1–2s sleeps and perform no outbound HTTP. Statistical assertions
+are intentionally absent. Fault coverage is finite; recovery and the full outage
+matrix remain spec 04. The original check-spec01 command still runs regressions
+and its baseline demonstrations; check-spec02 adds the composed retry journeys.

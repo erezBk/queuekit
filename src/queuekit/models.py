@@ -105,6 +105,10 @@ class Submission(StrictModel):
         return value.astimezone(UTC)
 
 
+class RetryRequest(StrictModel):
+    expected_retry_cycle: Annotated[int, Field(ge=1)]
+
+
 class Job(BaseModel):
     id: UUID
     type: str

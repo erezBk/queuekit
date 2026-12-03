@@ -1,9 +1,10 @@
 # Implementation spec roadmap
 
 Status: six behavioral milestones accepted, with an environment-readiness milestone
-added first at the user’s request. Specs 00 and 01 are implemented; see their
+added first at the user’s request. Specs 00–02 are implemented and verified; see their
 evidence. Spec 01 recommendations and behavioral seams were accepted on 2026-12-03.
-Spec 02 is drafted with recommendations/test controls awaiting review; later milestones remain planning.
+Spec 02 D1–D6 and verification controls were explicitly approved on 2026-12-03;
+fresh spec 01+02 checks and composed demonstrations passed. Later milestones remain planning.
 
 ## Purpose and authority
 

@@ -2,12 +2,12 @@
 
 ## Resume here
 
-- **Phase:** specs 00 and 01 implemented and verified; later application milestones remain planning.
-- **Latest completed work:** immediate email API through durable submission/idempotency, outbox publisher and leased worker completion; migrations, uncertainty reconciliation and bounded drain. Final reviewed fresh suite: 33 passing tests (34.78s); repeated fresh composed demonstrations passed. See [spec 01 evidence](specs/01-submit-and-complete.md#completion-evidence-and-limitations).
-- **Authorization:** user accepted all spec 01 recommendations and proposed verification seams on 2026-12-03 and understands incremental limitations.
-- **Awaiting input:** [spec 02 draft](specs/02-schedule-fail-and-retry.md) is prepared; its D1–D6 recommendations and new verification controls are unaccepted. First discussion: D1, a configurable 1s scheduler poll with 20-row locked batches and atomic due promotion/outbox insertion. No spec 02 application implementation is authorized.
-- **Next planned work:** review spec 02 recommendations one question at a time, starting with D1, then confirm affected test seams/controls before implementation. The scheduler/retry milestone is agreed; its new concrete proposals are not.
-- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; application protocol details remain open.
+- **Phase:** specs 00–02 implemented and verified; later milestones remain planning.
+- **Latest completed work:** [spec 02](specs/02-schedule-fail-and-retry.md#completion-evidence-and-limitations): scheduled email/webhook, independent scheduler, failure/backoff/exhaustion and guarded manual retry. Fresh `python3 scripts/check-spec02.py`: 53 passed (76.49s), Ruff and all composed demonstrations/owned cleanup passed.
+- **Authorization:** user requested spec 02 and explicitly approved D1–D6 plus HTTP/Store/wire-fault controls on 2026-12-03. No later milestone implementation is authorized.
+- **Awaiting input:** none for completed spec 02; no spec 03 proposal has been presented or accepted.
+- **Next planned discussion:** prepare/review spec 03 (inspect/control queued work) when requested; keep future recommendations and test controls distinct from agreement.
+- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
 Maintain this section after every design-discussion turn, including explanations
@@ -16,9 +16,8 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00/01 are implemented with accepted
-HTTP/persistence/transport seams and real-service evidence. Later-milestone protocols
-and exact additional test controls still need their own specs. Database authority, transactional
+The original two-day budget is historical. Specs 00–02 are implemented and verified
+with approved real-service seams and controls. Later milestones still need their own specs. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 
@@ -43,7 +42,7 @@ The required submission filenames are kept at the repository root, including
 - Mock report: sleep 3-5 seconds and return a file URL.
 - Mock batch: process items with a small delay, track percentage, return a summary.
 - At least six meaningful tests: submission/retrieval, completion, failure/retry,
-  cancellation, idempotency, priority ordering. Test seams are not yet confirmed.
+  cancellation, idempotency, priority ordering. The relevant seams are confirmed through spec 02; later additions need confirmation.
 - README includes run/test instructions, an example submission, and architecture overview.
 - DECISIONS covers claiming, crash recovery, priority, retry timing, and more-time trade-offs.
 - AI_USAGE records actual tool usage, help, corrections, and limitations.
