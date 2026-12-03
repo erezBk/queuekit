@@ -5,8 +5,8 @@
 - **Phase:** specs 00 and 01 implemented and verified; later application milestones remain planning.
 - **Latest completed work:** immediate email API through durable submission/idempotency, outbox publisher and leased worker completion; migrations, uncertainty reconciliation and bounded drain. Final reviewed fresh suite: 33 passing tests (34.78s); repeated fresh composed demonstrations passed. See [spec 01 evidence](specs/01-submit-and-complete.md#completion-evidence-and-limitations).
 - **Authorization:** user accepted all spec 01 recommendations and proposed verification seams on 2026-12-03 and understands incremental limitations.
-- **Awaiting input:** no pending spec 01 decision. Later-spec implementation has not been requested in this turn.
-- **Next planned work:** prepare spec 02 (scheduler, webhook failure/backoff, automatic/manual retry) from the verified spec 01 baseline, when requested; settle its affected protocols/test controls. Do not imply that future features are already implemented.
+- **Awaiting input:** [spec 02 draft](specs/02-schedule-fail-and-retry.md) is prepared; its D1–D6 recommendations and new verification controls are unaccepted. First discussion: D1, a configurable 1s scheduler poll with 20-row locked batches and atomic due promotion/outbox insertion. No spec 02 application implementation is authorized.
+- **Next planned work:** review spec 02 recommendations one question at a time, starting with D1, then confirm affected test seams/controls before implementation. The scheduler/retry milestone is agreed; its new concrete proposals are not.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; application protocol details remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 

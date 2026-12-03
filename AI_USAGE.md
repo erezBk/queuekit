@@ -58,3 +58,12 @@ cancellation can perform additional bounded cleanup after the operation deadline
 An independent worker lease watchdog now stops local progression without waiting
 for that cleanup. The reviewed implementation was rerun through the complete fresh
 suite and Compose demonstration; commands/results are recorded in spec 01.
+
+## Spec 02 planning
+
+Codex read the verified spec 01 baseline, implementation, roadmap and authoritative
+design/API records, using the small-project-plan skill to draft spec 02. The draft
+covers scheduling, mock webhook failure/backoff/exhaustion and guarded manual retry,
+with explicit proposed protocols, alternatives and deterministic verification controls.
+The resume pointer and roadmap link were updated. No new recommendations were
+treated as accepted; no application code/tests or runtime checks were performed.

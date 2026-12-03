@@ -268,3 +268,11 @@ Version/client/tooling/priority-mapping setup items in Q6/Q7 above are resolved 
 [the spec 00 tooling record](specs/00-tooling.md). Future application protocol,
 receive capacity, unresolved-delivery timeout, SQL concurrency and public test
 seams remain open. Setup checks do not establish their correctness.
+
+## Spec 02 planning handoff
+
+[Spec 02](specs/02-schedule-fail-and-retry.md) proposes concrete scheduling, failure/
+retry transactions, ambiguity handling and deterministic verification controls.
+D1–D6 remain unaccepted; Q2 scheduler mechanics are not resolved by the draft.
+Resume with D1 as recorded in the assignment plan. Existing lifecycle/API agreements
+and spec 01 concrete protocols remain authoritative. No new implementation.
