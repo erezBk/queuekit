@@ -13,7 +13,7 @@ from queuekit.broker import Broker
 from queuekit.persistence import Store
 from queuekit.runtime import pause, run_role
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("queuekit.worker")
 
 
 class OwnershipLost(Exception):

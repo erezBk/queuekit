@@ -49,6 +49,18 @@ def run(compose, http, refresh_api):
         output = compose("logs", "--no-log-prefix", "--no-color", role, capture=True)
         events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
         assert events and all(e["role"] == role and e["timestamp"].endswith("Z") for e in events)
+        expected = {
+            "api": {"job_submitted"},
+            "worker": {"claimed", "outcome_recorded"},
+            "maintenance": {"published"},
+        }[role]
+        assert expected <= {e["event"] for e in events}, (role, events)
+        for event in events:
+            if event["event"] in expected:
+                assert event["job_id"]
+                if role == "worker":
+                    assert event["worker_id"] and event["attempt_token"]
+
     print("PASS contextual JSON application events across all roles", flush=True)
 
     before = http(f"/jobs/{job['id']}")[1]

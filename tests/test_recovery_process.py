@@ -50,6 +50,8 @@ async def processes():
                 if role == "worker"
                 else ["tests/batch_worker.py", port]
                 if role == "batch"
+                else ["-m", "queuekit.worker"]
+                if role == "production_worker"
                 else ["tests/faulty_worker.py"]
                 if role == "faulty"
                 else ["-m", "queuekit.maintenance"]

@@ -153,8 +153,8 @@ DB presence registry and statistics sources are agreed. Configurable defaults:
 fields and status policy are agreed in the [API contract](design-questions/09-api-contract.md#health).
 One maintenance process supervises publisher/scheduler/recovery. PENDING delivery-
 loss repair is deferred in its dedicated backlog. Additional maintenance-progress
-monitoring is deferred. Concrete probes/timeouts, cleanup, local lease tracking,
-and shutdown remain open. See [worker topic](design-questions/02-worker-crash-recovery.md).
+monitoring is deferred. Local lease tracking/shutdown are implemented in spec 04;
+spec 06 implements bounded probes, presence, retained registry rows and delivery checks. See [worker topic](design-questions/02-worker-crash-recovery.md).
 
 ## Topic follow-ups still open
 
@@ -165,7 +165,8 @@ The topic documents remain authoritative for their full lists. In particular:
 - [Worker recovery](design-questions/02-worker-crash-recovery.md): outage pause and
   bounded wait agreed (configured wait versus established lease validity, earlier
   wins; conditional ownership confirmation before resume). Environment configuration
-  initially; names/values, bounded DB timeouts, local lease tracking, shutdown, and external-action details remain open.
+  initially; concrete names/values, DB timeouts, lease tracking and shutdown are
+  implemented in specs 01/04/06. Real provider action-key details remain deferred.
 - [Assignment plan](assignment-plan.md#open-questions-for-the-next-discussion):
   versions/tooling, concrete transport and submission-idempotency concurrency
   protocols, remaining scope clarification and behavioral test seams. Technology

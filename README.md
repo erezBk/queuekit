@@ -376,3 +376,9 @@ This prevents a delayed busy report from replacing a newer idle/draining report
 without a new column or migration. The extra read costs one round trip. As with
 leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
 correction is not a separate operational feature in this assignment.
+
+The complete gate also runs `scripts/check-cleanup.py` against a uniquely tagged
+copy of its built image: create a live one-off, raise a controlled verifier failure,
+then use the same cleanup function and independently confirm container/volume/network/
+image removal. Cleanup explicitly includes owned one-offs that Compose down can miss
+when an attached verifier is interrupted. Only exact random project labels are used.

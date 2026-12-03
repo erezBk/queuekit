@@ -498,3 +498,31 @@ cannot prove ownership. Existing conservative monotonic leases and bounded drain
 remain, with heartbeat + DB timeout validation and a stop recheck before receive.
 See spec 04 for checks and finite coverage; monitoring the monitor, HA, PENDING
 repair and exactly-once effects remain outside scope.
+
+
+## Spec 06 operational implementation resolution — 2026-12-03
+
+The user requested implementation and explicitly approved D1–D6 plus expanded
+real-service/process/log/wire-fault seams. Concrete configuration and protocols
+are now implemented; see [spec 06](../specs/06-operate-and-submit-the-system.md)
+for final evidence and limits. Renewal and pre-receive availability stay separate
+from presence. One supervised writer serializes periodic/mode-triggered reports;
+confirm DB time before each UPSERT and accept only a newer sample, so an uncertain
+older server-side write cannot overwrite later mode. Preserve started_at and stale
+rows/history. Socket-close before query cancellation keeps best-effort reporting
+inside drain; idle exit permits up to 0.2s within that existing deadline.
+
+Follow the [exact API model](09-api-contract.md#health): fresh idle/busy/draining
+counts, without the older prose's extra total; clients may derive totals. Report
+interval defaults 10s and staleness 30s (strict age < threshold), validated separately
+from ownership. A single five-second collection per API process shares one transient
+probe child, with read-only DB/passive queue reads and no historical cache. Kill/reap
+isolates client cancellation cleanup; hold the slot until reaping, returning unknown
+promptly to cleanup callers. README/API topic define exact reason vocabulary and
+1s SQL/lock, 2s connect/broker-envelope and 1s passive/close limits. Driver and OS
+scheduling limits, stale reports and independent observation times remain explicit.
+
+Liveness alone probes the API container. Broker outage does not reject a DB/outbox
+submission. Application role logs are contextual JSON; server/client/service output
+is separately documented. Maintenance-progress monitoring, history retention/deletion,
+PENDING repair and real external-effect idempotency remain deferred.

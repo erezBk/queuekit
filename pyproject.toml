@@ -40,3 +40,5 @@ testpaths = ["tests"]
 
 "scripts/check-spec06.py" = "py311"
 "scripts/spec06_demo.py" = "py311"
+
+"scripts/check-cleanup.py" = "py311"

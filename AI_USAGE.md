@@ -290,3 +290,16 @@ schema and protects mode ordering after socket closure. The owned Compose restar
 also exposed that Docker can remap an ephemeral host port on restart; the harness
 now rediscovers the API port. The earlier full snapshot passed its tests but failed
 that restart check, and independently cleaned up; it is not final completion evidence.
+
+Production-entry review found that python -m assigns __main__, bypassing configuration
+limited to the queuekit logger. A new actual production-entry worker test failed
+without claim/outcome events; canonical worker/maintenance logger names fixed it.
+The composed check now requires job/claim/outcome/publication events, not merely
+role metadata. The in-progress intermediate gate was stopped for this correction.
+That interruption exposed an attached one-off container racing Compose down. Cleanup
+now explicitly removes containers bearing only its random owned project label before
+down, then verifies all inventories and the unique image. A controlled live-one-off
+failure check passed and is included in the final harness as check-cleanup.py.
+Earlier 123/124-test snapshots, the interrupted snapshot and the temporary helper
+interface mismatch are not final completion evidence. Source/helpers remain fixed
+during the final run. All intermediate owned resources were separately reconciled.

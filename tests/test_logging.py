@@ -37,3 +37,26 @@ def test_worker_events_include_queryable_context_without_payload(isolated_databa
                 assert claim["attempt_token"] == outcome["attempt_token"]
 
     asyncio.run(scenario())
+
+
+def test_production_module_entrypoint_emits_claim_and_outcome_context(isolated_database):
+    async def scenario():
+        async with processes() as (_, env, spawn, _, publish, logs):
+            with running_api(env) as api:
+                job = request(api, "/jobs", EMAIL)[1]
+                await publish(job)
+                worker = await spawn("production_worker")
+                await wait_status(api, job["id"], "completed")
+                worker.terminate()
+                await asyncio.wait_for(worker.wait(), 8)
+                logs.seek(0)
+                events = [
+                    json.loads(line) for line in logs.read().splitlines() if line.startswith("{")
+                ]
+                for event in ("claimed", "outcome_recorded"):
+                    observed = next(e for e in events if e["event"] == event)
+                    assert observed["role"] == "worker"
+                    assert observed["job_id"] == job["id"]
+                    assert observed["worker_id"] and observed["attempt_token"]
+
+    asyncio.run(scenario())

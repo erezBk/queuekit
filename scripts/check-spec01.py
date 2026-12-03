@@ -17,6 +17,66 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def cleanup(compose, project, image):
+    # Compose down can miss an attached one-off when its client was interrupted.
+    # The random exact project label is our ownership boundary, including test roles.
+    owned = subprocess.run(
+        [
+            "docker",
+            "container",
+            "ls",
+            "-aq",
+            "--filter",
+            f"label=com.docker.compose.project={project}",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    ).stdout.split()
+    if owned:
+        # Auto-removal can race this command; the final inventory is authoritative.
+        subprocess.run(
+            ["docker", "container", "rm", "-f", *owned],
+            check=False,
+            timeout=30,
+            stdout=subprocess.DEVNULL,
+        )
+    # The random project/image were created by this invocation, never user storage.
+    compose("down", "-v", "--remove-orphans", timeout=60)
+    subprocess.run(
+        ["docker", "image", "rm", image],
+        check=False,
+        timeout=30,
+        stdout=subprocess.DEVNULL,
+    )
+    for kind in ("container", "volume", "network"):
+        result = subprocess.run(
+            [
+                "docker",
+                kind,
+                "ls",
+                "-q",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert not result.stdout.strip(), f"Owned {kind} survived cleanup: {result.stdout}"
+    result = subprocess.run(
+        ["docker", "image", "ls", "-q", image],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert not result.stdout.strip(), "Owned verification image survived cleanup"
+    print("PASS independently confirmed owned resource cleanup", flush=True)
+
+
 def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False):
     spec05 = spec05 or spec06
     spec04 = spec04 or spec05
@@ -100,6 +160,14 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
 
     try:
         compose("build", "app", timeout=300)
+        if spec06:
+            subprocess.run(
+                ["python3", str(ROOT / "scripts/check-cleanup.py")],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                timeout=90,
+            )
         compose("config", "--quiet")
         compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres", "rabbitmq")
         for _ in range(2):
@@ -248,39 +316,7 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
         subprocess.run(command + ["logs", "--tail=60"], cwd=ROOT, env=env, timeout=20)
         raise
     finally:
-        # The random project/image were created by this invocation, never user storage.
-        compose("down", "-v", "--remove-orphans", timeout=60)
-        subprocess.run(
-            ["docker", "image", "rm", env["QUEUEKIT_IMAGE"]],
-            check=False,
-            timeout=30,
-            stdout=subprocess.DEVNULL,
-        )
-        for kind in ("container", "volume", "network"):
-            result = subprocess.run(
-                [
-                    "docker",
-                    kind,
-                    "ls",
-                    "-q",
-                    "--filter",
-                    f"label=com.docker.compose.project={project}",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            assert not result.stdout.strip(), f"Owned {kind} survived cleanup: {result.stdout}"
-        result = subprocess.run(
-            ["docker", "image", "ls", "-q", env["QUEUEKIT_IMAGE"]],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        assert not result.stdout.strip(), "Owned verification image survived cleanup"
-        print("PASS independently confirmed owned resource cleanup", flush=True)
+        cleanup(compose, project, env["QUEUEKIT_IMAGE"])
 
 
 if __name__ == "__main__":
