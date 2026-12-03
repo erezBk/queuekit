@@ -109,6 +109,24 @@ class RetryRequest(StrictModel):
     expected_retry_cycle: Annotated[int, Field(ge=1)]
 
 
+class ListQuery(StrictModel):
+    status: (
+        Literal["scheduled", "pending", "processing", "completed", "failed", "cancelled"] | None
+    ) = None
+    type: Literal["email", "webhook", "report", "batch"] | None = None
+    limit: Annotated[int, Field(ge=1, le=100)] = 20
+    offset: Annotated[int, Field(ge=0)] = 0
+
+    @field_validator("limit", "offset", mode="before")
+    @classmethod
+    def decimal_query_integer(cls, value):
+        if isinstance(value, str):
+            if not re.fullmatch(r"[+-]?[0-9]+", value):
+                raise ValueError("Expected a decimal integer")
+            return int(value)
+        return value
+
+
 class Job(BaseModel):
     id: UUID
     type: str
@@ -138,6 +156,13 @@ class Job(BaseModel):
                 "percent": round(100 * count / total, 2),
             }
         return cls(**values)
+
+
+class JobPage(BaseModel):
+    items: list[Job]
+    limit: int
+    offset: int
+    next_offset: int | None
 
 
 class Rejection(Exception):

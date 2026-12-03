@@ -1,9 +1,13 @@
 # Spec 03 — Inspect and control queued work
 
-Status: draft prepared on 2026-12-03 at the user's request, following implemented
-spec 02. Existing public contracts remain agreed; D1–D5 and the additional
-verification controls below are proposals awaiting acceptance. This request
-includes specification work only; no application implementation is authorized.
+Status: implemented and freshly verified on 2026-12-03. The user explicitly
+confirmed all D1–D5 recommendations and verification controls before implementation.
+
+## Implementation authorization — 2026-12-03
+
+The user explicitly confirmed all D1–D5 recommendations and the proposed
+HTTP, PostgreSQL Store/wire-fault, RabbitMQ Broker and controlled-process
+verification seams. Implementation is authorized. The recommendations below are accepted for this milestone.
 
 ## Outcome and baseline
 
@@ -29,8 +33,8 @@ Sources of authority:
   and initial indexes; [open register](../open-design-questions.md): remaining
   limits, query plans and later recovery work.
 
-The current API has submission, retrieval, retry and liveness, but no listing or
-cancel routes. Store already orders outstanding intents by priority DESC, intent
+At the spec 02 baseline, the API had submission, retrieval, retry and liveness,
+but no listing or cancel routes. Store already orders outstanding intents by priority DESC, intent
 created_at ASC, intent ID ASC before LIMIT. Broker preserves priority 1–3 and uses
 idle-only basic.get; workers already retire confirmed nonpending prompts. Reuse
 these mechanisms and verify their combined behavior rather than replacing them.
@@ -47,7 +51,7 @@ verification stay spec 04; diagnostic health/presence and submission closure sta
 spec 06. No frontend, queue purge, processing interruption, priority mutation,
 aging, retry boost, custom redelivery selector, DLQ, cleanup or PENDING repair.
 No schema/dependency change is assumed. General body/string ceilings remain an
-explicit interim gap under proposed D4 rather than an invented accepted limit.
+explicit interim gap under D4 rather than an invented accepted limit.
 
 ## Acceptance criteria
 
@@ -65,7 +69,7 @@ explicit interim gap under proposed D4 rather than an invented accepted limit.
 3. **Validation and failures.** Invalid enum, malformed integer or out-of-range
    pagination =>422 validation_error in the existing issues envelope. Query
    integers are decimal text on HTTP, not strict JSON numeric values; do not
-   accidentally reject ordinary ?limit=20. Proposed D1 defines duplicate/unknown
+   accidentally reject ordinary ?limit=20. D1 defines duplicate/unknown
    query handling. Listing is read-only; persistence failures =>503, no empty-page
    fallback. Unexpected faults remain safe 500.
 4. **Cancellation.** POST /jobs/{id}/cancel has no request body. Atomically change
@@ -74,7 +78,7 @@ explicit interim gap under proposed D4 rather than an invented accepted limit.
    Already CANCELLED =>200 current Job with its original finished_at, no mutation.
    Missing =>404 job_not_found; malformed UUID =>422 validation_error; PROCESSING,
    COMPLETED or FAILED =>409 job_not_cancellable. Expired PROCESSING is still
-   ineligible; cancel must not perform recovery. Proposed D2 defines remaining
+   ineligible; cancel must not perform recovery. D2 defines remaining
    summary preservation and command-body validation.
 5. **No execution side effects.** Cancellation creates no attempt/intent, consumes
    no budget and does not delete or finalize historical attempts. Preserve identity,
@@ -124,27 +128,26 @@ explicit interim gap under proposed D4 rather than an invented accepted limit.
     owned process cleanup and diagnostic failure output. Documentation must state
     remaining recovery, returned-priority and body-size limitations explicitly.
 
-## Proposed implementation decisions
+## Accepted implementation decisions
 
-All entries below remain unaccepted. Existing API/lifecycle agreements above do
-not depend on accepting these exact implementation choices.
+The user accepted every recommendation below, including its documented costs.
 
 | ID | Recommendation and reason | Alternative / cost if accepted |
 | --- | --- | --- |
 | D1 | Add a validated list-query model and JobPage; Store.list_jobs owns one parameterized filtered ordered query with limit+1. Parse integer query text explicitly as decimal integers; reject repeated supported keys and unknown keys with 422 so single filters cannot silently select one value. Start with existing indexes; record representative EXPLAIN evidence for unfiltered, status, type and combined queries. | Framework-first query handling is shorter but may ignore extras/repeats. Cursor pagination changes the agreed API. Existing indexes may require sorts/scans; no scale or latency target is implied. Add an index only with concrete evidence and an explicit recorded choice. |
-| D2 | Store.cancel uses existing READ COMMITTED transaction and job-first row lock, then clock_timestamp(). Preserve error, started_at, available_at and checkpoint alongside immutable/current-cycle fields; set only status/finished_at and ensure ownership stays cleared. Preserve result=null. Reject nonempty command bodies (including {} or null) with 422; empty bytes are the no-body request. | Clearing error would discard useful prior failure context; changing eligibility or checkpoint would add reset semantics. Preservation on cancellation is not fully specified by the existing contract and is a proposal. Ignoring a supplied body is simpler but hides caller mistakes. No new history outcome or command receipt is needed. |
+| D2 | Store.cancel uses existing READ COMMITTED transaction and job-first row lock, then clock_timestamp(). Preserve error, started_at, available_at and checkpoint alongside immutable/current-cycle fields; set only status/finished_at and ensure ownership stays cleared. Preserve result=null. Reject nonempty command bodies (including {} or null) with 422; empty bytes are the no-body request. | Clearing error would discard useful prior failure context; changing eligibility or checkpoint would add reset semantics. Summary preservation refines the previous contract through accepted D2. Ignoring a supplied body is simpler but hides caller mistakes. No new history outcome or command receipt is needed. |
 | D3 | Keep cancellation DB-only; leave outstanding intents/publication unchanged and use existing worker state classification. Return 503 on uncertain commit with command-specific advice; do not internally replay or add a receipt table. | Skipping cancelled intents may reduce broker traffic but needs extra publisher bookkeeping and cannot eliminate a send already in flight. Reconciliation inside the request increases bounded latency; safe repeated cancel plus GET suffices for this API. Accepted cost: harmless stale prompts and possible 503 after a successful commit. |
-| D4 | Carry forward spec 01 D9's interim absence of a general body/string ceiling; retain agreed pagination and batch-count bounds. Record limits as unresolved later-delivery work rather than blocking listing/cancellation on an unrelated upload policy. | Adding ceilings now needs numeric values, enforcement before JSON parsing, a defined error contract and regression cases. Deferral leaves large requests/list payloads unbounded in bytes; page count is not a byte limit. No new limit is approved by this draft. |
+| D4 | Carry forward spec 01 D9's interim absence of a general body/string ceiling; retain agreed pagination and batch-count bounds. Record limits as unresolved later-delivery work rather than blocking listing/cancellation on an unrelated upload policy. | Adding ceilings now needs numeric values, enforcement before JSON parsing, a defined error contract and regression cases. Deferral leaves large requests/list payloads unbounded in bytes; page count is not a byte limit. No new limit is approved by this milestone. |
 | D5 | Extend the existing disposable harness, Store/Broker seams and test-only worker startup control with an externally releasable mock-action gate. The gate affects only mock action completion; real production worker receive/claim/heartbeat/finalization remain exercised. Use barriers for DB races and actual COMMIT reply loss for cancellation ambiguity. | Timing-only tests are smaller but can pass without establishing the required backlog/race. Internal worker mocks hide receive gating. Gate controls must stay outside production payload/API/environment policy; bound waits and keep heartbeat running. |
 
 Keep SQL and transactional decisions behind Store and AMQP behind Broker; API only
 validates, maps errors and serializes responses. Do not add a generic repository,
 arbitrary status mutation endpoint or priority strategy framework for two operations.
 
-## Proposed verification seams and controls
+## Confirmed verification seams and controls
 
-Existing seams are accepted through spec 02. The new scenarios/controls here still
-need confirmation before test implementation, per the planning/TDD skills.
+Existing seams are accepted through spec 02; the user explicitly confirmed all
+new scenarios and controls below before spec 03 test implementation.
 
 | Seam | Behavior and evidence | Determinism and gaps |
 | --- | --- | --- |
@@ -161,13 +164,13 @@ worker, not just Store classification. Use one worker for causal A/C/B observati
 ordinary HTTP polling can miss intermediate states and is not by itself a selection
 trace. Keep broker-level priority evidence separate from HTTP completion evidence.
 
-Local verification proposal: add `python3 scripts/check-spec03.py`, extending the
+Local verification: add `python3 scripts/check-spec03.py`, extending the
 existing fresh spec 01+02 harness to run regressions, Ruff and composed spec 03
-journeys. This command does not exist yet. Reuse Docker/Compose and locked application
+journeys. This command is now implemented. Reuse Docker/Compose and locked application
 runtime; do not add host dependencies or a CI platform. If CI is later requested,
 run the same owned-resource check in a Docker-capable runner.
 
-## Implementation sequence after acceptance
+## Implementation sequence
 
 1. Add listing through HTTP/Store with one behavioral red/green slice, then filters,
    pagination/ties and agreed validation cases. Inspect representative query plans.
@@ -200,15 +203,62 @@ recovery of a stranded PROCESSING job before spec 04.
 
 ## Completion evidence and limitations
 
-Not implemented or executed. The completion record must include accepted D1–D5
-(or their replacements), confirmed controls/seams, commit identity, exact commands,
-check counts/results, Compose demo outcomes, query-plan observations, cleanup
-confirmation and deviations. Retain limitations: shifting offset pages, unbounded
-payload bytes if D4 accepted, possible stale cancelled prompts, native returned
-priority exception, finite fault coverage, no exactly-once external effects and
-no expired-lease recovery until spec 04.
+Implementation is complete under accepted D1–D5, without schema/dependency or
+production worker/broker-policy changes. The delivery commit is the commit containing
+this completion record, titled `Implement spec 03 listing, cancellation and priority verification`;
+resolve it with `git log -1 --format='%H %s' -- docs/specs/03-inspect-and-control-queued-work.md`.
 
-Next review question: accept D1's concrete list-query validation/query approach,
-including rejecting duplicate/unknown keys and retaining existing indexes pending
-EXPLAIN evidence? Then review D2–D5 and the verification controls. This records a
-proposal, not agreement or authorization to implement.
+Fresh command: `python3 scripts/check-spec03.py` (exit 0), owned project
+`queuekit-spec03-db7db210d40b`, image `queuekit-check:db7db210d40b`. The image uses the
+locked runtime, no source mounts and empty project volumes. Results:
+
+- **Automated regressions:** 69 tests passed in 103.29s; all prior 53 spec 01/02
+  cases plus 16 spec 03 cases. Ruff check and format check passed. Default Store
+  backoff remained 30s/60s; composed retry demos used base 1s and polling 0.1s.
+- **Listing/cancel contract:** full default/filter/AND/tied/final/empty pages,
+  validation, repeat/no-body/key behavior, all ineligible states (including expired
+  processing), unchanged budget/history/checkpoint and unavailable-read errors passed.
+- **Serialization/uncertainty:** forced cancel/claim winners, both scheduler/cancel
+  winners, concurrent cancels and post-lock DB clock checks passed. Actual COMMIT
+  reply loss through HTTP exercised commit and rollback, safe 503 guidance, unchanged
+  committed repeat timestamp and rollback followed by claim/repeat conflict. A plain
+  pending read while the original COMMIT waits is explicitly not treated as rollback.
+- **Priority/capacity:** full-candidate outbox priority/time/ID ordering before LIMIT;
+  fresh confirmed Broker backlog selected 3,3,3,2,2,2,1,1,1; single-worker action gates
+  observed A/C/B while ready-count observations proved waiting work remained broker
+  selectable. Real workers retired both prepublished and late cancelled prompts with
+  no attempt. Non-preemption runs in actual API/worker subprocesses inside the locked
+  test image; the Compose demonstration supplements it, without ordering finish times.
+- **Compose journeys:** clean startup/migration replay, completion and key behavior;
+  scheduled email, fail-once/exhausted webhook and guarded cycle; broker-down scheduler
+  restart/promotion/retry; filtered pages, pending/scheduled cancellation, repeat/key
+  replay, confirmed stale prompt and completed conflict; DB-only cancellation while
+  RabbitMQ stopped; DB outage/list/cancel guidance and independent liveness; clean
+  role shutdown and intentionally failed migration preventing API startup all passed.
+- **Query plans:** `scripts/list_query_plans.py` loaded 2,000 rows in its own database,
+  ran ANALYZE then EXPLAIN (ANALYZE, BUFFERS) for limit+1=21/offset=0. Unfiltered used
+  sequential scan plus top-N heapsort (0.442ms execution). Status used jobs_status
+  bitmap scan/sort (0.229ms); type used jobs_type bitmap scan/sort (0.141ms); combined
+  used jobs_type plus status filter/sort (0.100ms). These fixture observations justify
+  retaining current indexes for this milestone, not a latency/large-data guarantee.
+- **Cleanup:** harness exit 0 removed its containers, network, volumes and image;
+  independent Docker label/tag queries returned no remaining resources. The separate
+  owned incremental-test project `queuekit-spec03-impl-20261203` was removed and
+  independently checked too. Each scenario/plan database and controlled worker was
+  owned and cleaned. Development storage was not used.
+
+Red/green evidence was observed for initial listing (405), pagination/filtering
+(ignored query) and cancellation (404) before adding their implementations. One
+expanded scheduled-race fixture initially still created a pending job and failed its
+zero-intent assertion; its setup was corrected to schedule the job before the final
+fresh run. No accepted behavior was weakened. No new dependencies, indexes, payload
+controls, production gate settings or CI platform were introduced.
+
+Remaining limits: changing offset-page membership and deep-offset cost; unbounded
+payload bytes under D4; harmless stale cancelled prompts; the native returned-message
+priority exception; finite wire-fault coverage; no exactly-once external effects;
+no expired-lease recovery until spec 04. Full diagnostic health, report/batch execution,
+PENDING repair, cleanup and fairness/aging retain their previously deferred scope.
+
+No spec 03 recommendation remains awaiting approval. Later milestone implementation
+remains unauthorized; the next planned discussion is spec 04 crash recovery/ownership.

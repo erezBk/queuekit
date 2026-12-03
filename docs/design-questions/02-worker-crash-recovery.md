@@ -469,3 +469,14 @@ for this milestone. Claim/renew/complete and reconciliation share job-row lockin
 See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
 for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
 Later feature implementation remains outside this acceptance.
+
+## Spec 04 planning draft (2026-12-03)
+
+[Spec 04](../specs/04-recover-safely-from-failures.md) now proposes concrete recovery
+selection/serialization, safe error summaries, configuration, renewal reconciliation,
+supervision/drain and verification controls. D1–D6 remain unaccepted; no implementation
+is authorized. Review D1 first: bounded expiry-ordered candidate scan, retaining each
+observed token, followed by separate job-locked transactions and post-lock DB time.
+This avoids holding a batch through one commit at the cost of extra round trips;
+stale candidates confer no right to change a renewed or later claim. Existing spec
+01 timing/ownership and spec 02 retry agreements remain authoritative.

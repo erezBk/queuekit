@@ -2,11 +2,11 @@
 
 ## Resume here
 
-- **Phase:** specs 00–02 implemented and verified; later milestones remain planning.
-- **Latest completed work:** [spec 02](specs/02-schedule-fail-and-retry.md#completion-evidence-and-limitations): scheduled email/webhook, independent scheduler, failure/backoff/exhaustion and guarded manual retry. Fresh `python3 scripts/check-spec02.py`: 53 passed (76.49s), Ruff and all composed demonstrations/owned cleanup passed.
-- **Authorization:** user requested spec 02 and explicitly approved D1–D6 plus HTTP/Store/wire-fault controls on 2026-12-03. No later milestone implementation is authorized.
-- **Awaiting input:** [spec 03 draft](specs/03-inspect-and-control-queued-work.md): D1 proposes validated list queries, rejecting duplicate/unknown query keys, and existing indexes pending EXPLAIN evidence. D2–D5 and new verification controls are also unaccepted; no implementation authorized.
-- **Next planned discussion:** review spec 03 D1 first, then D2–D5 and verification controls; listing/cancellation public behavior is already agreed, concrete new proposals are not.
+- **Phase:** specs 00–03 implemented and verified; later milestones remain planning.
+- **Latest completed work:** [spec 03 evidence](specs/03-inspect-and-control-queued-work.md#completion-evidence-and-limitations): filtered pages, transactional cancel, wire-fault/race and controlled priority checks. Fresh `python3 scripts/check-spec03.py`: 69 passed (103.29s), Ruff, query plans, all Compose journeys and independently confirmed owned cleanup passed.
+- **Authorization:** user explicitly confirmed all spec 03 D1–D5 recommendations and proposed verification seams/controls on 2026-12-03. No later milestone implementation is authorized.
+- **Awaiting input:** [spec 04 draft](specs/04-recover-safely-from-failures.md): D1–D6 and expanded verification controls are unaccepted; review D1 recovery selection/serialization first. Spec 03 has no outstanding approval.
+- **Next planned discussion:** review spec 04 one decision at a time, starting with D1; no spec 04 implementation is authorized.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
@@ -16,7 +16,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00–02 are implemented and verified
+The original two-day budget is historical. Specs 00–03 are implemented and verified
 with approved real-service seams and controls. Later milestones still need their own specs. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).

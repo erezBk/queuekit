@@ -17,9 +17,10 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main(*, spec02=False):
+def main(*, spec02=False, spec03=False):
+    spec02 = spec02 or spec03
     token = uuid4().hex[:12]
-    milestone = "02" if spec02 else "01"
+    milestone = "03" if spec03 else "02" if spec02 else "01"
     project = f"queuekit-spec{milestone}-{token}"
     env = dict(
         os.environ,
@@ -45,14 +46,16 @@ def main(*, spec02=False):
 
     base = None
 
-    def http(path, body=None, key=None):
+    def http(path, body=None, key=None, raw=None):
         headers = {"Content-Type": "application/json"}
         if key:
             headers["Idempotency-Key"] = key
         req = Request(
             base + path,
             headers=headers,
-            data=json.dumps(body).encode() if body is not None else None,
+            data=raw
+            if raw is not None
+            else (json.dumps(body).encode() if body is not None else None),
         )
         try:
             response = urlopen(req, timeout=8)
@@ -160,11 +163,25 @@ def main(*, spec02=False):
 
             run(compose, http)
 
+        if spec03:
+            from spec03_demo import run
+
+            compose(
+                "run", "--rm", "--no-deps", "-T", "app", "python", "scripts/list_query_plans.py"
+            )
+            run(compose, http)
+
         compose("stop", "-t", "10", "postgres", "rabbitmq")
         assert http("/health/live")[:2] == (200, {"status": "alive"})
         status, response, _ = http("/jobs", body, "spec01-db-outage")
         assert status == 503 and "may have committed" in response["error"]["message"]
         assert http(f"/jobs/{job['id']}")[0] == 503
+        if spec03:
+            assert http("/jobs")[0] == 503
+            status, response, _ = http(f"/jobs/{job['id']}/cancel", raw=b"")
+            assert (
+                status == 503 and "Cancellation may have committed" in response["error"]["message"]
+            )
         print("PASS dependency-free liveness and safe persistence failure", flush=True)
         compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres", "rabbitmq")
         compose("stop", "-t", "20", "worker", "maintenance", "api")

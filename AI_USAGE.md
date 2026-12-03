@@ -119,3 +119,37 @@ with alternatives and explicitly unaccepted D1–D5/verification controls. It up
 the roadmap, resume pointer and open-question handoff. No application code/tests,
 dependency changes, runtime checks, subagents or external messages were used.
 Prior spec 02 evidence is attributed to its recorded run, not a new verification.
+
+
+## Spec 03 delivery
+
+The user requested implementation and explicitly confirmed all D1–D5 recommendations
+and HTTP/Store/wire-fault/Broker/process verification seams before new tests were
+written. Codex used small-project-delivery, TDD and codebase-design guidance to add
+validated listing/pagination and locked DB-only cancellation behind the existing
+Store interface, retaining existing transport/worker policies and schema/dependencies.
+
+Initial real HTTP tests failed for missing listing (405), ignored query parameters
+and missing cancellation (404), then passed with their implementations. Additional
+real PostgreSQL, actual COMMIT-reply-loss, concurrent/controlled-race, fresh Broker
+and externally gated worker checks exercised the approved behaviors. A newly expanded
+scheduled-race fixture mistakenly submitted pending work; its zero-intent expectation
+failed, and the fixture was corrected before final verification. No contract was
+relaxed to pass tests. No internal Store/Broker mocks, subagents, external messages,
+dependency upgrades, CI platform or external deployment service were used.
+
+Fresh `python3 scripts/check-spec03.py` exited 0 for project
+`queuekit-spec03-db7db210d40b`: 69 passed in 103.29s, Ruff check/format, all spec 01–03
+Compose journeys and query-plan database cleanup passed. The final run built a
+locked source image with no mounts and isolated volumes. Query plans for 2,000 rows
+showed scan/filter indexes plus top-N sorting; current indexes were retained without
+claiming scale performance. Non-preemption was verified with causal TCP action gates,
+broker ready counts and actual API/worker subprocesses, rather than completion-time
+guesses. Gate controls live only in a test worker entry point.
+
+Independent Docker checks confirmed no containers/network/volumes/fresh image remained
+for the final harness, and no containers/network/volumes for the separately owned
+incremental-test project. Updated README, accepted design/decision/topic/open-question
+records, resume pointer, coverage guide and ignored local interview note. Remaining
+body-size, offset-scale, returned-priority, finite fault and no-recovery/exactly-once
+limitations are explicit in spec 03. No later milestone was implemented.

@@ -304,3 +304,25 @@ interim body-limit gap, and deterministic verification controls. None is marked
 resolved by drafting. Review D1 first as recorded in the resume pointer; new test
 controls require confirmation before tests are written. No application implementation
 is authorized. Specs 00–02 and deferred Q3 remain unchanged.
+
+
+## Spec 03 implementation resolution — 2026-12-03
+
+The user explicitly confirmed every D1–D5 recommendation and proposed verification
+control, superseding the planning handoff above. Listing uses validated single
+queries, strict duplicate/unknown handling and existing indexes after representative
+EXPLAIN evidence. Cancellation locks the job before wall-time sampling, preserves
+summary/history/checkpoint, rejects nonempty bodies and gives command-specific
+uncertain-commit advice. No intent deletion or broker dependency is introduced.
+Controlled Store/wire/process/Broker checks cover races, ambiguity, stale prompts
+and scoped priority; see spec 03 for final results. Body/string ceilings remain
+unresolved (D4); offset scale, native returned-message exceptions and deferred
+recovery/PENDING repair retain their prior scope. No later implementation authorized.
+
+## Spec 04 draft handoff — 2026-12-03
+
+[Spec 04](specs/04-recover-safely-from-failures.md) records proposed recovery and
+expanded outage/drain verification. D1–D6 and new controls await review; no later
+implementation is authorized. Begin with D1 selection/serialization, then review
+remaining choices individually. Existing timing defaults and spec 01–03 agreements
+remain accepted; this draft does not reopen them or promote deferred Q3.

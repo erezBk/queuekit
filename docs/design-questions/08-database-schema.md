@@ -726,3 +726,16 @@ for this milestone. The S12 READ COMMITTED unique-key INSERT / separate fresh SE
 See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
 for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
 Later feature implementation remains outside this acceptance.
+
+## Spec 03 listing query plans — 2026-12-03
+
+D1 was explicitly accepted along with D2–D5 and the verification controls. Retain
+the existing schema/indexes. `scripts/list_query_plans.py` owns a temporary database,
+loads 2,000 representative fixture rows, ANALYZEs and EXPLAIN ANALYZEs unfiltered,
+status, type and combined limit+1 queries. Observed plans use a sequential scan for
+unfiltered listing; bitmap scans on jobs_status or jobs_type for filtered cases;
+combined filtering can use jobs_type plus a status filter. All sort by created_at
+DESC/id DESC using top-N heapsort. No general listing-order index is added without
+a workload/latency target and stronger evidence. Deep offsets still cost work and
+full Job pages have no byte ceiling. This resolves current query-plan inspection,
+not future scale planning. Exact fresh-run observations are linked from spec 03.

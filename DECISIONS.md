@@ -1,6 +1,6 @@
 # Design Decisions
 
-Architectural decisions are recorded as agreed. Spec 00–02 implementation records
+Architectural decisions are recorded as agreed. Spec 00–03 implementation records
 below supersede earlier pending protocol statements; later-milestone details remain
 open where indicated.
 
@@ -463,3 +463,25 @@ setup choices do not settle application claim, reconnect, shutdown or test seams
   response replay rather than adding receipt storage or authorizing another cycle.
 - Crash/expired-lease recovery and full outage coverage remain spec 04; later types,
   list/cancel/priority demonstration and diagnostic health remain later milestones.
+
+## Spec 03 — inspection, cancellation and priority evidence
+
+D1–D5 and additional HTTP/Store/wire-fault/Broker/process controls were explicitly
+accepted on 2026-12-03. These supersede earlier planning-only scope statements.
+
+- List full Job rows with optional AND filters, created_at DESC/id DESC and one
+  parameterized limit+1 query. Reject duplicate/unknown query keys and malformed
+  decimal pagination. Offset pages can shift as data changes; no total or snapshot.
+- Retain current indexes. A reproducible 2,000-row EXPLAIN probe observes scan/filter
+  index choices and top-N sorting; no latency target or extra index is implied.
+- Cancel only pending/scheduled under the shared job-row lock; sample DB wall time
+  after acquiring it. Set status/finished_at, clear ownership and preserve all other
+  summary/history/checkpoint fields. Already cancelled is a read-only success.
+- DB-only cancellation does not purge outbox/broker copies. Authoritative cancelled
+  classification makes prepublished and late prompts harmless. Commit uncertainty
+  returns cancellation-specific 503 guidance: GET; resending cancel is safe.
+- Keep execution non-preemptive. Outbox full-candidate priority and fresh broker
+  selection are distinct guarantees. Causal one-worker gates verify A/C/B without
+  adding production controls or claiming global concurrent completion ordering.
+- Offset cost, unbounded payload bytes, native returned-message priority exceptions,
+  finite fault coverage and absent expired-lease recovery remain explicit limits.
