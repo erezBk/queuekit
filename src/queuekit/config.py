@@ -18,6 +18,7 @@ class Settings:
     drain_seconds: float = 15
     email_delay_min: float = 1
     email_delay_max: float = 3
+    recovery_interval: float = 5
     scheduler_interval: float = 1
     retry_base_seconds: float = 30
     max_attempts: int = 3
@@ -35,6 +36,7 @@ class Settings:
             self.outage_wait,
             self.drain_seconds,
             self.scheduler_interval,
+            self.recovery_interval,
             self.retry_base_seconds,
         )
         if any(not math.isfinite(value) or value <= 0 for value in values) or self.max_attempts < 1:
@@ -42,8 +44,8 @@ class Settings:
         self.retry_deadline(datetime.now(UTC), max(1, self.max_attempts - 1))
         if not 1 <= self.email_delay_min <= self.email_delay_max <= 3:
             raise ValueError("Mock email delay must stay within 1–3 seconds")
-        if self.heartbeat_seconds >= self.lease_seconds - self.lease_margin:
-            raise ValueError("Heartbeat must be shorter than lease minus safety margin")
+        if self.heartbeat_seconds + self.db_timeout >= self.lease_seconds - self.lease_margin:
+            raise ValueError("Heartbeat plus DB timeout must leave the lease safety margin")
 
     def retry_deadline(self, now, attempt):
         try:
@@ -69,6 +71,7 @@ class Settings:
                 "outage_wait",
                 "drain_seconds",
                 "scheduler_interval",
+                "recovery_interval",
                 "retry_base_seconds",
                 "email_delay_min",
                 "email_delay_max",

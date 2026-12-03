@@ -326,3 +326,28 @@ expanded outage/drain verification. D1–D6 and new controls await review; no la
 implementation is authorized. Begin with D1 selection/serialization, then review
 remaining choices individually. Existing timing defaults and spec 01–03 agreements
 remain accepted; this draft does not reopen them or promote deferred Q3.
+
+## Spec 04 implementation resolution — 2026-12-03
+
+The user directly requested implementation, authorizing D1–D6 and expanded real-service
+controls and superseding the draft handoff above. Bounded token-preserving recovery,
+per-candidate locking/post-lock DB time, exact atomic history/backoff/exhaustion,
+independent supervised maintenance, conditional renewal reconciliation and bounded
+outage/drain behavior are implemented. No new endpoint, schema or dependency.
+See spec 04 for fresh verification evidence and explicit finite-coverage limits.
+Spec 05 report/batch work and spec 06 presence/health remain future milestones;
+Q3, maintenance progress monitoring, replication, PENDING repair and general byte
+ceilings remain deferred. Earlier "no later implementation authorized" statements
+are historical for specs 00–03 and do not restrict this explicit spec 04 request.
+
+
+## Spec 05 draft handoff — 2026-12-03
+
+[Spec 05](specs/05-execute-reports-and-resumable-batches.md) proposes report/batch
+execution, conditional prefix advancement and serialized checkpoint reconciliation.
+D1–D6 and expanded item-boundary/wire-fault verification await review, beginning
+with D1 as recorded in the resume pointer. Existing payload/progress, automatic
+resume, manual reset and full-checkpoint exhaustion behavior remain agreed.
+Historical checkpoint snapshots are proposed for omission, not newly agreed;
+real external-action key scope remains deferred. No implementation/new tests are
+authorized by generation. Spec 06 and deferred Q3 retain their existing scope.

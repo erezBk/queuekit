@@ -389,3 +389,13 @@ resent. Failure reconciliation locks before history and recognizes recorded outc
 after later state changes; it never reruns the action. Unconfirmed reconciliation
 permits no further failure write. The scheduler is an independent maintenance task,
 using bounded locked due batches. Recovery remains spec 04. See spec 02 for evidence.
+
+## Spec 04 recovery uses the same retry persistence
+
+Authorized by the user’s 2026-12-03 implementation request. Expired recovery and
+owner failure share the concrete history/summary/backoff write after separate
+eligibility checks. Recovery records lease_expired, never charges/refunds an attempt,
+and preserves checkpoint/start time/input/budget. Backoff starts at the post-lock
+recovery DB sample (30s/60s defaults), with no intent until scheduler promotion.
+Exhaustion records FAILED/finished_at at that same sample and preserves terminal
+available_at. Guarded manual retry still grants a new cycle, preserving old history.

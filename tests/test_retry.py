@@ -129,15 +129,22 @@ def test_failure_samples_time_after_lock_and_rejects_expired_ownership():
     from queuekit.config import Settings
 
     async def scenario():
-        store = Store(Settings(lease_seconds=0.6, heartbeat_seconds=0.15, lease_margin=0.1))
+        store = Store(
+            Settings(lease_seconds=0.6, heartbeat_seconds=0.15, lease_margin=0.1, db_timeout=0.2)
+        )
         job, _ = await store.submit(webhook())
         worker, token = uuid4(), uuid4()
         await store.register_worker(worker)
         await store.claim(job.id, worker, token)
         async with await psycopg.AsyncConnection.connect() as control:
             await control.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE", (job.id,))
+            await control.execute(
+                "UPDATE jobs SET lease_expires_at=clock_timestamp()+interval '0.05 seconds' "
+                "WHERE id=%s",
+                (job.id,),
+            )
             finalization = asyncio.create_task(store.fail(job.id, token, ERROR))
-            await asyncio.sleep(0.7)
+            await asyncio.sleep(0.1)
             assert not finalization.done()
         assert await finalization is False
         assert await store.reconcile_failure(job.id, token) == "lost"

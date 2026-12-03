@@ -128,3 +128,64 @@ async def commit_fault(
         await admin.execute(sql.SQL("DROP FUNCTION {}()").format(function))
         await controller.close()
         await admin.close()
+
+
+@asynccontextmanager
+async def database_gate():
+    """Finite process-level DB interruption; forwards real protocol bytes unchanged."""
+    state = {"online": True}
+    sockets = set()
+    tasks = set()
+
+    async def proxy(reader, writer):
+        task = asyncio.current_task()
+        tasks.add(task)
+        upstream = None
+        pumps = []
+        sockets.add(writer)
+        try:
+            if not state["online"]:
+                return
+            remote, upstream = await asyncio.open_connection(
+                os.environ["PGHOST"], int(os.getenv("PGPORT", "5432"))
+            )
+            sockets.add(upstream)
+
+            async def forward(source, target):
+                while data := await source.read(65536):
+                    target.write(data)
+                    await target.drain()
+
+            pumps = [
+                asyncio.create_task(forward(reader, upstream)),
+                asyncio.create_task(forward(remote, writer)),
+            ]
+            await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+        except ConnectionError, OSError:
+            pass
+        finally:
+            for pump in pumps:
+                pump.cancel()
+            await asyncio.gather(*pumps, return_exceptions=True)
+            for connection in (writer, upstream):
+                if connection:
+                    connection.close()
+                    sockets.discard(connection)
+            tasks.discard(task)
+
+    server = await asyncio.start_server(proxy, "127.0.0.1", 0)
+
+    def interrupt():
+        state["online"] = False
+        for connection in list(sockets):
+            connection.close()
+
+    try:
+        yield server.sockets[0].getsockname()[1], state, interrupt
+    finally:
+        interrupt()
+        server.close()
+        for task in list(tasks):
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.wait_for(server.wait_closed(), 3)

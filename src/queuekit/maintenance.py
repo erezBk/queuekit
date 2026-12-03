@@ -51,8 +51,24 @@ async def schedule(settings, stop):
         await pause(stop, settings.scheduler_interval)
 
 
+async def recover(settings, stop):
+    store = Store(settings)
+    while not stop.is_set():
+        try:
+            for candidate in await store.expired_claims():
+                if stop.is_set():
+                    break
+                if await store.recover(candidate["id"], candidate["ownership_token"]):
+                    log.info("lease_recovered job_id=%s", candidate["id"])
+        except (psycopg.Error, TimeoutError, OSError) as exc:
+            # An uncertain transition can be rescanned: its observed token and
+            # unresolved history are rechecked under the job lock on every write.
+            log.warning("recovery_retry error=%s", type(exc).__name__)
+        await pause(stop, settings.recovery_interval)
+
+
 async def maintain(settings, stop):
-    tasks = [asyncio.create_task(role(settings, stop)) for role in (publish, schedule)]
+    tasks = [asyncio.create_task(role(settings, stop)) for role in (publish, schedule, recover)]
     try:
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:

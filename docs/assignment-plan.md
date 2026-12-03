@@ -2,11 +2,11 @@
 
 ## Resume here
 
-- **Phase:** specs 00–03 implemented and verified; later milestones remain planning.
-- **Latest completed work:** [spec 03 evidence](specs/03-inspect-and-control-queued-work.md#completion-evidence-and-limitations): filtered pages, transactional cancel, wire-fault/race and controlled priority checks. Fresh `python3 scripts/check-spec03.py`: 69 passed (103.29s), Ruff, query plans, all Compose journeys and independently confirmed owned cleanup passed.
-- **Authorization:** user explicitly confirmed all spec 03 D1–D5 recommendations and proposed verification seams/controls on 2026-12-03. No later milestone implementation is authorized.
-- **Awaiting input:** [spec 04 draft](specs/04-recover-safely-from-failures.md): D1–D6 and expanded verification controls are unaccepted; review D1 recovery selection/serialization first. Spec 03 has no outstanding approval.
-- **Next planned discussion:** review spec 04 one decision at a time, starting with D1; no spec 04 implementation is authorized.
+- **Phase:** specs 00–04 implemented and verified; later milestones remain planning.
+- **Latest completed work:** [spec 04 evidence](specs/04-recover-safely-from-failures.md#completion-evidence-and-limitations): atomic expired-claim recovery, independent maintenance, renewal/outage reconciliation, supervised failure and bounded drain. Fresh `python3 scripts/check-spec04.py`: 87 passed (173.22s), Ruff, query plans, all Compose journeys and independently confirmed owned cleanup passed.
+- **Authorization:** user directly requested spec 04 implementation on 2026-12-03, superseding its earlier review-only handoff and authorizing D1–D6 and proposed verification scope.
+- **Awaiting input:** review [spec 05](specs/05-execute-reports-and-resumable-batches.md), starting with D1 (enable types and atomically initialize batch checkpoints), then D2–D6 and expanded verification controls. These are proposals; no spec 05 implementation or new tests are authorized.
+- **Next planned discussion:** after D1, review D2 checkpoint advance/uncertainty serialization; specs 05–06 remain unimplemented.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
@@ -16,8 +16,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00–03 are implemented and verified
-with approved real-service seams and controls. Later milestones still need their own specs. Database authority, transactional
+The original two-day budget is historical. Specs 00–04 are implemented and verified with recorded real-service evidence. Later milestones still need their own specs. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 

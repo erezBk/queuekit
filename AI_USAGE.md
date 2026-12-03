@@ -153,3 +153,63 @@ incremental-test project. Updated README, accepted design/decision/topic/open-qu
 records, resume pointer, coverage guide and ignored local interview note. Remaining
 body-size, offset-scale, returned-priority, finite fault and no-recovery/exactly-once
 limitations are explicit in spec 03. No later milestone was implemented.
+
+## Spec 04 delivery
+
+The user directly requested implementation of the linked spec on 2026-12-03. Codex
+treated that as authorization for D1–D6 and its proposed verification controls,
+superseding the earlier draft-only restriction. Used small-project-delivery, TDD
+and codebase-design guidance; no subagents, dependency upgrades, external messages,
+new public endpoint or schema migration.
+
+Added token-preserving bounded recovery to Store, extracting only common concrete
+failure persistence/backoff. Added an independent supervised maintenance loop and
+positive finite recovery interval; tightened heartbeat/DB-timeout safety validation.
+Uncertain renewal now pauses readiness and reconciles under the original job lock
+before resuming. Unexpected heartbeat errors propagate, and signal drain rechecks
+stop after DB probes. Existing runtime/transport architecture is retained.
+
+Observed the initial recovery test fail for the missing Store operation, then pass
+with its implementation. Real PostgreSQL tests cover persisted backoff/exhaustion,
+concurrency/stale tokens/invariant rollback and actual lost COMMIT replies with the
+original transaction still in flight. Real subprocess gates and wire interruption
+cover worker death/retry/exhaustion, long renewal, outage pause/reconnect, drain and
+unexpected task faults. Added a causal progression event to verify a test action
+cannot cross its ownership gate during observed DB loss. No internal Store/Broker
+mocks or production payload switches were introduced.
+
+Corrected test controls during development: an invalid empty email subject; server
+cleanup waiting for still-open gate clients (close clients before wait_closed);
+missing migration of the incremental baseline DB; and a rollback trigger that
+would reject a second mutation while still installed (inspect under lock, remove
+fault, then retry). Unsafe shortened-lease fixtures now shorten DB timeouts too;
+post-lock expiry fixtures use controlled near-term expiry and real lock waits.
+No lifecycle/ownership requirement was relaxed to pass these checks.
+
+An intermediate fresh run passed 85 tests but imported a Compose helper added after
+its image snapshot was built; that journey failed for the absent test entry point.
+Owned-resource cleanup was independently confirmed. Final evidence below uses the
+frozen final application/test snapshot; earlier partial runs are not completion evidence.
+
+Final deployment review removed maintenance’s RabbitMQ readiness dependency; its
+DB-only loops must also be startable while the broker is unavailable. The Compose
+journey restarts maintenance with RabbitMQ stopped and confirms it remains stopped.
+
+Final `python3 scripts/check-spec04.py` exited 0 for
+`queuekit-spec04-84aff117891f`: 87 passed in 173.22s, pinned Ruff check/format,
+query plans and every spec 01–04 Compose journey. Additional pinned host-source
+Ruff check/format passed for the final Compose-only adjustment. Actual Compose
+execution verified maintenance restart while RabbitMQ remained stopped, active
+action completion with broker down and DB-only recovery/scheduling followed by
+restored delivery. Migration-failure gating, liveness and safe 503 checks passed.
+The harness independently confirmed removal of its containers, volumes, network
+and image. Separately confirmed incremental-project cleanup. Two earlier complete
+86-test runs also passed, before the final publication-interruption check was added;
+only the 87-test run is the final completion evidence.
+
+Reconciled README, spec/roadmap/resume, decision/system/topic/open-question records,
+test coverage and the ignored local interview note. No later milestone was built.
+Coverage remains finite: separate Store commit-fault and worker wire-outage cases,
+not an exhaustive combined partition/clock-jump/cancellation matrix. Real provider
+effects, exactly-once execution, HA/throughput, report/batch execution and diagnostic
+presence/health are not established by these tests.

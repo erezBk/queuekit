@@ -480,3 +480,21 @@ observed token, followed by separate job-locked transactions and post-lock DB ti
 This avoids holding a batch through one commit at the cost of extra round trips;
 stale candidates confer no right to change a renewed or later claim. Existing spec
 01 timing/ownership and spec 02 retry agreements remain authoritative.
+
+## Spec 04 implementation authorization and resolution (2026-12-03)
+
+The user’s direct implementation request supersedes the draft review-only handoff
+above. D1–D6 and the documented verification scope are authorized. Recovery selects
+bounded expiry/id-ordered id/token hints, then rechecks each in its own transaction
+under the job lock and post-lock DB wall time. Exact unresolved history and summary
+transition together; no attempt refund/increment or immediate publication intent.
+This keeps locks short, accepting extra round trips and load-dependent latency.
+
+Recovery is the third independent supervised maintenance loop (default 5s), so
+publisher reconnect cannot stall DB-only work. Missing history or unexpected task
+failure fails the whole role visibly. Renewal ambiguity now pauses readiness and
+uses original-token locked reconciliation before progression; connectivity alone
+cannot prove ownership. Existing conservative monotonic leases and bounded drain
+remain, with heartbeat + DB timeout validation and a stop recheck before receive.
+See spec 04 for checks and finite coverage; monitoring the monitor, HA, PENDING
+repair and exactly-once effects remain outside scope.

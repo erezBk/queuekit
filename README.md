@@ -1,9 +1,9 @@
 # QueueKit
 
 Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
-execution transport. Specs 01–03 implement immediate/scheduled mock email and webhook
+execution transport. Specs 01–04 implement immediate/scheduled mock email and webhook
 jobs, durable idempotency, leased execution, exponential failure retry and guarded
-manual retry, filtered listing and waiting-job cancellation. Later specs add recovery, reports/batches and
+manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Later specs add reports/batches and
 operational health. There is no frontend.
 
 ## Run
@@ -63,7 +63,7 @@ docker compose down
 
 Do not use `down -v` on development storage to fix startup problems. Workers stop
 receiving and drain current work for up to 15 seconds while renewing ownership.
-At the bound they stop local work; expired-lease recovery remains deferred to spec 04.
+At the bound they stop local work; independent maintenance later recovers expired claims.
 
 ## Scheduling and retry
 
@@ -111,14 +111,15 @@ A matching keyed submission still returns that cancelled job. No broker connecti
 is needed: stale or late prompts are acknowledged without execution. A 503 may
 mean cancellation committed: GET the current job; resending cancel is safe.
 
-## Verify specs 01–03
+## Verify specs 01–04
 
 ```sh
-python3 scripts/check-spec03.py
+python3 scripts/check-spec04.py
 ```
 
 This runs all regressions, lint/format, representative listing EXPLAIN plans and
-spec 01–03 Compose journeys, including listing/cancellation while work waits and
+spec 01–04 Compose journeys, including killed-worker recovery, outage/drain safety,
+listing/cancellation while work waits and
 DB-only cancellation with RabbitMQ stopped. New HTTP/Store tests use an owned
 database per scenario. Cancellation tests force claim/scheduler winners and actual
 committed/rolled-back COMMIT reply loss. Separate Broker tests preload a fresh
@@ -130,7 +131,7 @@ Existing indexes are retained; the plan probe demonstrates scans/sorts on 2,000
 fixture rows, without promising large-data latency. Offset depth and payload bytes
 remain unbounded by a performance policy.
 
-## Verify specs 01 and 02
+## Earlier milestone harnesses
 
 
 ```sh
@@ -205,6 +206,7 @@ Edit `.env` before Compose startup. Time values are seconds; defaults:
 | `QUEUEKIT_DB_TIMEOUT` | 5 | Persistence deadline, including commit |
 | `QUEUEKIT_BROKER_TIMEOUT` | 5 | Broker operations/close |
 | `QUEUEKIT_RETRY_INTERVAL` | 1 | Dependency reconnect/idle polling |
+| `QUEUEKIT_RECOVERY_INTERVAL` | 5 | Expired-claim scan, up to 20 candidates; one transaction each |
 | `QUEUEKIT_SCHEDULER_INTERVAL` | 1 | Due scan interval, up to 20 rows per transaction |
 | `QUEUEKIT_RETRY_BASE_SECONDS` | 30 | Exponential backoff base; multiplier 2, no jitter |
 | `QUEUEKIT_LEASE_SECONDS` | 30 | DB ownership lease |
@@ -213,7 +215,7 @@ Edit `.env` before Compose startup. Time values are seconds; defaults:
 | `QUEUEKIT_OUTAGE_WAIT` | 10 | Maximum per-attempt outage/reconciliation wait |
 | `QUEUEKIT_DRAIN_SECONDS` | 15 | Worker shutdown drain |
 
-Intervals must be finite and positive; heartbeat must be shorter than lease minus
+Intervals must be finite and positive; heartbeat plus DB timeout must be shorter than lease minus
 margin. Retry deadlines must fit the timestamp range; invalid configured budgets/delays
 fail startup, and unrepresentable legacy attempts roll back without partial writes.
 Existing jobs keep their budget and use current delay settings for future failures.
@@ -266,10 +268,14 @@ remain `422 unsupported_job_type`. Invalid fields/types/JSON/keys/UUIDs use the 
 PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
 or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
 
-Reports/batches, expired-lease recovery, worker presence
-updates and diagnostic `/health` remain later work;
-these routes do not return placeholder success. A crashed/abandoned processing job
-can remain stranded until spec 04. No exactly-once external effects, PENDING prompt-
+Reports/batches, worker presence updates and diagnostic `/health` remain later work;
+these routes do not return placeholder success. Independent maintenance scans expired
+claims every 5s by default. Each transition locks and rechecks the scanned token and
+DB expiry, records `lease_expired` in matching history and schedules backoff or marks
+exhaustion. Recovery preserves charged attempts and creates no immediate intent.
+The scheduler alone promotes eligible retries. Unexpected maintenance/heartbeat
+faults fail the role visibly; expected outages retry. Uncertain renewal pauses local
+progress until a fresh locked ownership confirmation. No exactly-once external effects, PENDING prompt-
 loss repair, HA, DLQ or fairness/aging guarantee is claimed. Worker identity rows
 support attempt history only; they are not current presence evidence.
 
