@@ -1,10 +1,9 @@
 # Implementation spec roadmap
 
-Status: specs 00–05 are implemented and verified. The fresh spec 05 harness passed
-113 tests, Ruff, query plans, all Compose journeys and independently confirmed cleanup. The user
-requested implementation and explicitly approved expanded seams and bounded item
-gates on 2026-12-03, superseding its draft-only handoff. Spec 06 is drafted; its operational proposals and expanded test seams await review,
-without implementation authorization. See each spec's completion evidence.
+Status: specs 00–05 have recorded completion evidence. Spec 06 implementation was
+requested and D1–D6 plus expanded test seams explicitly approved on 2026-12-03.
+Operational implementation is complete; the fresh final delivery gate is running.
+See each spec for results, source revisions and finite verification limits.
 
 ## Purpose and authority
 

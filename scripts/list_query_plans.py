@@ -1,4 +1,4 @@
-"""Representative listing plans in an owned temporary database, never development data."""
+"""Listing/diagnostic plans in an owned temporary database, never development data."""
 
 import os
 import subprocess
@@ -42,6 +42,37 @@ def main():
                         (*params, 21, 0),
                     ).fetchall()
                     print(f"PLAN {label} (2000 rows, limit+1=21, offset=0)", flush=True)
+                    print("\n".join(row[0] for row in rows), flush=True)
+                conn.execute("""
+                    INSERT INTO workers (id,started_at,last_seen_at,mode)
+                    SELECT md5('worker'||n::text)::uuid,clock_timestamp(),
+                           clock_timestamp()-(n%60)*interval '1 second',
+                           (ARRAY['idle','busy','draining'])[1+n%3]
+                    FROM generate_series(1,2000) AS n
+                """)
+                conn.execute("""
+                    INSERT INTO outbox (id,job_id,created_at,published_at)
+                    SELECT md5('intent'||n::text)::uuid,md5(n::text)::uuid,
+                           clock_timestamp(),
+                           CASE WHEN n%2=0 THEN clock_timestamp() ELSE NULL END
+                    FROM generate_series(1,2000) AS n
+                """)
+                conn.execute("ANALYZE workers")
+                conn.execute("ANALYZE outbox")
+                for label, query in (
+                    ("job counts", "SELECT status,count(*) FROM jobs GROUP BY status"),
+                    (
+                        "fresh modes",
+                        "SELECT mode,count(*) FROM workers WHERE last_seen_at > "
+                        "clock_timestamp()-interval '30 seconds' GROUP BY mode",
+                    ),
+                    (
+                        "unpublished intents",
+                        "SELECT count(*) FROM outbox WHERE published_at IS NULL",
+                    ),
+                ):
+                    rows = conn.execute("EXPLAIN (ANALYZE, BUFFERS) " + query).fetchall()
+                    print(f"PLAN {label} (2000 representative rows)", flush=True)
                     print("\n".join(row[0] for row in rows), flush=True)
         finally:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))

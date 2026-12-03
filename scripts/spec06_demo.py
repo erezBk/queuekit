@@ -1,0 +1,63 @@
+"""Health modes, staleness, retained-volume restart and real JSON role events."""
+
+import json
+import tempfile
+import time
+from pathlib import Path
+
+
+def run(compose, http):
+    def health(state, fresh=None, seconds=20):
+        until = time.monotonic() + seconds
+        while True:
+            code, value, _ = http("/health")
+            assert code == 200, value
+            if value["status"] == state and (fresh is None or value["workers"]["fresh"] == fresh):
+                return value
+            assert time.monotonic() < until, value
+            time.sleep(0.1)
+
+    health("healthy")
+    compose("stop", "-t", "20", "worker")
+    health("degraded", {"idle": 0, "busy": 0, "draining": 0})
+    body = {"type": "email", "payload": {"to": "user@example.com", "subject": "ops", "body": ""}}
+    _, job, _ = http("/jobs", body, "spec06-retained")
+    with tempfile.TemporaryDirectory(prefix="queuekit-presence-") as temporary:
+        override = Path(temporary, "worker.yml")
+        override.write_text(
+            "services:\n  worker:\n    command: [python, tests/file_gated_worker.py]\n"
+        )
+        compose("-f", str(override), "up", "-d", "--force-recreate", "worker")
+        health("healthy", {"idle": 0, "busy": 1, "draining": 0})
+        # SIGTERM observes draining while the held action is still supervised.
+        compose("kill", "-s", "SIGTERM", "worker")
+        health("degraded", {"idle": 0, "busy": 0, "draining": 1})
+        compose("exec", "-T", "worker", "touch", "/tmp/queuekit-action-release")
+        until = time.monotonic() + 20
+        while http(f"/jobs/{job['id']}")[1]["status"] != "completed":
+            assert time.monotonic() < until
+            time.sleep(0.1)
+    compose("up", "-d", "--wait", "--force-recreate", "worker")
+    health("healthy")
+    compose("kill", "-s", "SIGKILL", "worker")
+    health("degraded", {"idle": 0, "busy": 0, "draining": 0})
+    compose("up", "-d", "--wait", "worker")
+    health("healthy", {"idle": 1, "busy": 0, "draining": 0})
+    print("PASS idle/busy/draining/stale presence and replacement capacity", flush=True)
+
+    for role in ("api", "worker", "maintenance"):
+        output = compose("logs", "--no-log-prefix", "--no-color", role, capture=True)
+        events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+        assert events and all(e["role"] == role and e["timestamp"].endswith("Z") for e in events)
+    print("PASS contextual JSON application events across all roles", flush=True)
+
+    before = http(f"/jobs/{job['id']}")[1]
+    # Keep containers/port mapping and both volumes; restart every runtime role/dependency.
+    compose("stop", "-t", "20", "api", "worker", "maintenance")
+    compose("restart", "postgres", "rabbitmq")
+    compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres", "rabbitmq")
+    compose("up", "-d", "--wait", "--wait-timeout", "180", "api", "worker", "maintenance")
+    health("healthy")
+    assert http(f"/jobs/{job['id']}")[1] == before
+    assert http("/jobs", body, "spec06-retained")[:2] == (200, before)
+    print("PASS retained-volume restart preserves results and idempotency binding", flush=True)

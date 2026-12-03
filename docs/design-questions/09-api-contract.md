@@ -320,3 +320,27 @@ verification seams on 2026-12-03. All four types now accept immediate/future sch
 Report returns only a mock file_url with null progress. Batch returns the agreed
 checkpoint-derived progress and full summary after conditional completion. Earlier
 unsupported report/batch release notes are historical. No new HTTP endpoint or model.
+
+## Spec 06 operational resolution — 2026-12-03
+
+D1–D6 and expanded real-service diagnostic seams were explicitly approved. The
+Health model above is exact: only fresh idle/busy/draining counts, no extra total.
+Top-level reasons, in stable order: database_unavailable, broker_unavailable,
+workers_unavailable (or no_active_workers), job_counts_unavailable,
+queue_depth_unavailable, outbox_count_unavailable, omitting reasons that do not apply.
+Section/dependency reasons are probe_timeout (deadline or SQL/lock timeout),
+probe_failed (confirmed failure), queue_missing (successful broker connection but
+passive destination absent), database_unavailable (dependent stats cannot run), or
+probe_cleanup (previous child is still being reaped). Success has null reason.
+Confirmed connectivity failure is down; timeout/indeterminate connectivity is unknown.
+
+Collection is shared per API process, never historically cached. Five-second parent
+deadline retains finished sections; unfinished values remain null/unknown. A transient
+probe child isolates driver cancellation: terminate/reap it and its sockets, keeping
+the slot occupied until cleanup; new callers during cleanup return unknown promptly.
+Read-only DB probes use 2s connect/1s statement/lock limits; broker uses a 2s envelope,
+1s passive inspection and 1s close allowance under the parent deadline. Tests use
+six-second HTTP/two-second socket-close tolerances for scheduling. These are finite
+local checks rather than a production latency guarantee. Worker staleness and report
+interval are QUEUEKIT_PRESENCE_STALE_SECONDS=30 and QUEUEKIT_PRESENCE_INTERVAL=10,
+validated positive/finite with report interval strictly below staleness.

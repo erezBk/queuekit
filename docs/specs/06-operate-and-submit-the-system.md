@@ -1,9 +1,9 @@
 # Spec 06 — Operate and submit the system
 
-Status: draft generated at the user's request on 2026-12-03. Previously agreed
-health/presence contracts stand; D1–D6 below are recommendations awaiting review.
-Drafting authorizes no application changes or new tests. Expanded test seams and
-controls require confirmation before implementation.
+Status: implementation requested and D1–D6 plus expanded real-service seams and
+test-only concurrency/stall controls explicitly approved on 2026-12-03. The original
+draft-only restriction below is historical and is superseded by that authorization.
+Final verification/evidence is in progress.
 
 ## Outcome and baseline
 
@@ -240,3 +240,39 @@ fresh results, review, documentation reconciliation and a recorded final revisio
 Known limitations remain: stale reported presence, independent observation times,
 unbounded retained history, single-node dependencies, no maintenance progress proof,
 no exactly-once external effects and deferred PENDING prompt-loss repair.
+
+## Implementation resolution — 2026-12-03
+
+D1–D6 are accepted as the baseline. Presence is one serialized supervised writer,
+with immediate event wakeups on mode changes and periodic reports. Independent
+ownership renewal and pre-receive registration/availability checks remain unchanged.
+A repeatable autocommit UPSERT preserves started_at, uses DB wall time and updates
+mode/current job. It owns a private socket closed before cancellation, preventing
+report cleanup from adding the driver's cancel handshake to drain. Unexpected
+reporting failure terminates the role visibly. Stale rows/history are retained.
+
+Health follows the exact fresh mode-count model, without an extra worker total;
+this resolves the older prose discrepancy. Stable reasons and configuration are
+listed in README and the API topic. No migrations or dependencies were added.
+
+D2 implementation refinement: use a single disposable probe subprocess per API
+process, rather than in-process driver cancellation. This provides hard socket
+isolation: kill/reap at the five-second collection deadline; completed sections are
+retained and concurrent callers share the same collection. No historical cache or
+reconnect is used. Reaping holds the slot; new callers during cleanup promptly get
+unknown sections with probe_cleanup. There is no driver cleanup task set. OS child
+reaping is not assigned an invented portable latency guarantee; repeated real wire
+stall tests verify closure within a two-second test tolerance and HTTP under six
+seconds including scheduling. DB reads use 1s statement/lock and 2s connect limits;
+broker 2s connection/inspection envelope, 1s passive query and 1s close allowance.
+The trade-off is interpreter startup and transient connections per collection.
+
+QueueKit logs carry explicit event context fields; exception types and stack
+locations are retained without exception messages/source/locals. API logging is
+configured at lifespan startup. Uvicorn/third-party/service output remains separately
+documented. Prior tests that asserted free-text exception messages now assert
+structured role_failed/error_type events while retaining lifecycle checks.
+
+Verification seams are the approved HTTP/process, Store/PostgreSQL, RabbitMQ and
+real process-output interfaces. New test-only faults lose actual authenticated SQL
+replies or lock the real table/worker row. No production fault endpoint is added.

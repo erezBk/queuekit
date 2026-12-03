@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 
 @dataclass(frozen=True)
 class Settings:
+    presence_interval: float = 10
+    presence_stale_seconds: float = 30
     db_timeout: float = 5
     broker_timeout: float = 5
     retry_interval: float = 1
@@ -27,6 +29,8 @@ class Settings:
 
     def __post_init__(self):
         values = (
+            self.presence_interval,
+            self.presence_stale_seconds,
             self.db_timeout,
             self.broker_timeout,
             self.retry_interval,
@@ -41,6 +45,8 @@ class Settings:
         )
         if any(not math.isfinite(value) or value <= 0 for value in values) or self.max_attempts < 1:
             raise ValueError("Timeouts, intervals and attempt budget must be positive")
+        if self.presence_interval >= self.presence_stale_seconds:
+            raise ValueError("Presence interval must be shorter than staleness")
         self.retry_deadline(datetime.now(UTC), max(1, self.max_attempts - 1))
         if not 1 <= self.email_delay_min <= self.email_delay_max <= 3:
             raise ValueError("Mock email delay must stay within 1–3 seconds")
@@ -62,6 +68,8 @@ class Settings:
         numeric = {
             name: float(os.getenv(f"QUEUEKIT_{name.upper()}", getattr(defaults, name)))
             for name in (
+                "presence_interval",
+                "presence_stale_seconds",
                 "db_timeout",
                 "broker_timeout",
                 "retry_interval",

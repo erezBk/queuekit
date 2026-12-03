@@ -545,3 +545,39 @@ zero; waiting cancellation preserves progress. Add no historical prefix snapshot
 item rows or attempt endpoint, accepting limited past-item attribution. Checkpoints
 support resumption, not exactly-once effects. Spec 06 and deferred features stay out
 of scope. See spec 05 for fresh evidence and finite coverage limitations.
+
+## Spec 06 — diagnostic operations and delivery (2026-12-03)
+
+The user approved D1–D6 and expanded real-service tests/controls. One serialized,
+supervised presence writer per process reports idle/busy/draining independently of
+ownership. Safe repeated UPSERT preserves started_at; strict DB freshness filters
+retained rows (defaults report 10s/stale 30s). Keep availability-before-receive and
+lease reconciliation separate. Failed reports never charge attempts or confer
+ownership; unexpected writer failure fails the role. A private presence socket is
+closed before query cancellation, preventing the driver's cancel handshake from
+extending drain. Idle exit allows a 0.2s final-report window within the existing
+budget. Retain all rows/history; accept unbounded growth without retention policy.
+
+Follow the exact Health model's fresh mode counts, resolving the older worker-total
+prose discrepancy. Health is diagnostic; required dependency down/unknown is 503,
+otherwise missing counts/no idle+busy capacity is 200 degraded, otherwise healthy.
+Busy-only is healthy; failed jobs/backlog do not independently degrade it. Queue is
+ready transport copies (duplicates included, reservations excluded), jobs are logical
+rows and outbox is unpublished intents. Unknown counts are null with reasons.
+
+One five-second collection is shared per API process with no historical cache.
+A transient probe subprocess, rather than in-process cancellation, isolates pinned
+Psycopg's potentially ten-second cleanup. Independently completed read-only/passive
+sections are retained. Deadline kills/reaps the child and sockets; reaping keeps the
+slot occupied, while new callers receive unknown promptly. This trades interpreter
+startup/transient connections for bounded HTTP independent of driver cancellation.
+SQL/lock limits are 1s, DB connect 2s; broker envelope 2s, passive query/close 1s each
+under the parent budget. No dependency, schema, queue mutation or service is added.
+Compose uses liveness alone; degraded diagnostics must not restart the API.
+
+All application roles share explicit JSON context fields. Exception diagnostics keep
+type/stack locations without message/source/locals that could expose inputs or
+credentials. Server/client/service output remains separately documented. The complete
+owned harness reuses prior regressions and adds health/modes/staleness/restart/log
+checks with cleanup on success/failure. No CI provider, maintenance-progress proof,
+HA, performance guarantee, retention, DLQ, aging or PENDING repair is added.

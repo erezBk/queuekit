@@ -373,3 +373,17 @@ read-only passive broker inspection, exact reason codes and retained worker hist
 need review. Older health prose mentions a worker total absent from the exact API
 model; D3 proposes following the exact model without adding a field. No runtime
 implementation or new tests are authorized. Deferred features remain deferred.
+
+## Spec 06 implementation resolution — 2026-12-03
+
+The direct implementation request and explicit approval of D1–D6/expanded seams
+supersede the draft-only handoff. Presence supervision, strict freshness, retained
+worker history, passive diagnostics, status/count/reason semantics, structured role
+logs and the delivery harness are implemented. Follow the exact API's three fresh
+mode counts; no worker-total field is added. Use one shared transient probe process
+per API process to isolate cancellation cleanup, at a five-second collection bound.
+The slot remains occupied until kill/reap; no driver cleanup tasks accumulate.
+README/API topic record exact limits and reason vocabulary. Final evidence is
+pending the fresh full gate; no acceptance is inferred from targeted test counts.
+Registry/history growth, maintenance progress, general byte ceilings, Q3 and other
+explicitly deferred features remain deferred.

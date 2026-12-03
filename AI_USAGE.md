@@ -256,3 +256,28 @@ image tag was retained. An earlier snapshot passed 111 tests but stopped at the 
 Ruff line-length issue; it also cleaned up. Only the 113-test final snapshot is
 completion evidence. Source Ruff and diff whitespace checks passed. No runtime code
 changed after that snapshot; final updates record evidence and reconcile comments.
+
+## Spec 06 implementation and verification — 2026-12-03
+
+User requested implementation and explicitly approved D1–D6 plus expanded real-service
+seams and test-only concurrency/stall controls. Codex implemented supervised presence,
+read-only diagnostic statistics and passive broker inspection, exact /health policy,
+shared JSON role logging, liveness-only container probing and the complete owned
+Compose verification harness. No package/server upgrades, migration or network
+research was required. Existing source and pinned client implementation were read.
+
+Observed failing Store presence, worker busy/drain, HTTP health and process-log
+contracts before their implementations. Real DB locks and authenticated wire reply
+loss exercise bounded failure; repeated batches of concurrent HTTP calls exercise
+one shared probe, socket cleanup and restored health. Tests continue through public
+HTTP, Store and broker/process seams; no production fault endpoints were added.
+
+Review identified that normal Psycopg cancellation can add ten seconds, affecting
+both diagnostics and final reporting. Health therefore owns connections in one
+killable probe subprocess; presence closes its private autocommit socket before
+cancelling the query. A further idle-exit review added a best-effort draining report
+inside the existing shutdown budget. Structured exception diagnostics intentionally
+omit raw messages/source/locals; earlier free-text fault assertions were updated to
+role_failed/error_type events while retaining process exit and lifecycle assertions.
+Pinned Ruff corrected formatting. Full final evidence and any harness corrections
+are recorded in spec 06; targeted passes alone are not completion evidence.

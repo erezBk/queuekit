@@ -2,11 +2,11 @@
 
 ## Resume here
 
-- **Phase:** specs 00–05 implemented and verified; spec 06 remains planning.
-- **Latest work:** [Spec 06](specs/06-operate-and-submit-the-system.md) drafted from verified spec 05 implementation `5716414` and evidence commit `8589d7a`; no fresh runtime verification performed during drafting.
-- **Authorization:** user requested spec 06 generation only; no implementation or new tests authorized.
-- **Awaiting input:** spec 06 D1 recommends serialized supervised presence reports, immediate mode updates and separate ownership renewal, with configurable 10s reports/30s freshness. This proposal and expanded seams are not yet accepted.
-- **Next planned discussion:** review D1 first, then D2 bounded probes/cleanup, D3 counts/reasons, D4 retention, D5 logs and D6 delivery gate one at a time. Exact API worker-total discrepancy is surfaced under D3.
+- **Phase:** spec 06 implementation and final verification.
+- **Latest work:** worker presence, bounded diagnostic health, contextual logs and the complete delivery harness are implemented; fresh final verification is running.
+- **Authorization:** user requested implementation and explicitly approved D1–D6, expanded real-service seams and test-only concurrency/stall controls on 2026-12-03.
+- **Awaiting input:** none for the authorized milestone. Follow the exact API model's fresh mode counts; derive totals client-side.
+- **Next planned work:** finish fresh checks, engineering/spec review, submission reconciliation and record source/evidence revisions. No frontend or deferred feature is authorized.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
@@ -16,7 +16,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00–05 have recorded real-service evidence. Spec 06 is drafted; operational protocols and expanded seams await review. Database authority, transactional
+The original two-day budget is historical. Specs 00–05 have recorded real-service evidence. Spec 06 is implemented with approved operational protocols and expanded seams; final evidence is being collected. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 
