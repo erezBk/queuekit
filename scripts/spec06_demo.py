@@ -45,6 +45,15 @@ def run(compose, http, refresh_api):
     health("healthy", {"idle": 1, "busy": 0, "draining": 0})
     print("PASS idle/busy/draining/stale presence and replacement capacity", flush=True)
 
+    # Recreating workers intentionally discards prior container logs. Exercise
+    # this current production entry point before inspecting its current output.
+    code, logged_job, _ = http("/jobs", body, "spec06-production-log")
+    assert code == 201
+    until = time.monotonic() + 15
+    while http(f"/jobs/{logged_job['id']}")[1]["status"] != "completed":
+        assert time.monotonic() < until
+        time.sleep(0.1)
+
     for role in ("api", "worker", "maintenance"):
         output = compose("logs", "--no-log-prefix", "--no-color", role, capture=True)
         events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]

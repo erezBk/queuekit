@@ -303,3 +303,11 @@ failure check passed and is included in the final harness as check-cleanup.py.
 Earlier 123/124-test snapshots, the interrupted snapshot and the temporary helper
 interface mismatch are not final completion evidence. Source/helpers remain fixed
 during the final run. All intermediate owned resources were separately reconciled.
+
+The stable 0a55a18 run passed 126 tests, lint/format, plans and all prior composed
+journeys, then exposed an overly strict log assertion against a newly recreated idle
+worker whose earlier container logs had been discarded. The operational demo now
+completes a fresh job on that current production worker before asserting its events.
+The failed gate independently cleaned up. This is a harness correction; runtime
+code and the 126-test suite are unchanged. Final completion still requires the
+corrected complete gate to exit successfully.
