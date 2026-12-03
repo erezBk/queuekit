@@ -1,0 +1,4 @@
+interface:
+  display_name: "Small Project Plan"
+  short_description: "Plan scope, architecture, and behavioral test seams"
+  default_prompt: "Use $small-project-plan for my end-to-end assignment."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Small Project Delivery"
+  short_description: "Build, integrate, and review an assignment"
+  default_prompt: "Use $small-project-delivery for my end-to-end assignment."

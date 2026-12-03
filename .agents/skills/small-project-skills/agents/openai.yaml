@@ -1,0 +1,4 @@
+interface:
+  display_name: "Small Project Skills"
+  short_description: "Coordinate a short end-to-end assignment"
+  default_prompt: "Use $small-project-skills for my end-to-end assignment."

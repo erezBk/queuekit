@@ -1,0 +1,205 @@
+# Agreed API contract
+
+Status: user explicitly accepted the complete proposal. All contracts below are
+agreed; remaining implementation details are listed at the end. User requested
+all six operations together. Design acceptance does not authorize implementation.
+
+## Conventions and routes
+
+JSON, UUID IDs, lowercase enums, timezone-aware timestamps returned as UTC RFC3339.
+Reject extra request fields, invalid values/types and malformed input with 422;
+no implicit string-to-number coercion. Nullable response fields appear as null.
+Hide ownership tokens, leases and outbox internals. These HTTP contracts preserve
+the existing lifecycle, retry-cycle and health agreements.
+
+| Operation | Route | Success |
+| --- | --- | --- |
+| Submit | POST /jobs | 201 Job, Location: /jobs/{id}; 200 current Job for matching key |
+| Retrieve | GET /jobs/{id} | 200 Job |
+| List | GET /jobs | 200 JobPage |
+| Cancel | POST /jobs/{id}/cancel | 200 Job |
+| Retry | POST /jobs/{id}/retry | 200 Job |
+| Health | GET /health | 200 healthy/degraded; 503 unavailable |
+| Agreed liveness | GET /health/live | 200 {"status":"alive"} |
+
+201 describes an already durably created resource, though execution is asynchronous;
+202 is an alternative. Command routes avoid arbitrary status PATCHes. Responses are
+snapshots; workers may advance a job before the response reaches the client.
+
+## Submission
+
+Body: type required enum email/webhook/report/batch; payload required matching object;
+priority integer 1–3 default 1; scheduled_at nullable aware timestamp default null.
+Future schedule => scheduled; omitted/null or time <= submission DB time => pending.
+No client max_attempts. Optional Idempotency-Key header: 1–255 ASCII letters/digits/
+hyphen/underscore/period, case sensitive, no trimming. Absence means independent work.
+
+Compare original validated type, payload, defaulted priority and requested
+schedule. Normalize schedule to UTC microseconds (reject finer precision), omitted/
+null equivalent; preserve explicit past times as original inputs. Object key order
+irrelevant, array order significant, strings exact, JSON numbers compare by value,
+booleans distinct from numbers. Validate before lookup. Matching retained key =>200
+current existing Job; differing input =>409 idempotency_conflict, no mutation/new work.
+The full comparison scope and normalization above are agreed.
+Do not compare mutable available_at as original schedule. Agreed storage: immutable
+nullable jobs.requested_scheduled_at TIMESTAMPTZ alongside existing immutable
+type/payload/priority. Omitted/null schedule stores SQL NULL; explicit past timestamps
+remain stored for immediate jobs. No snapshot/hash needed; atomic SQL protocol open.
+
+Retain key bindings for job lifetime, no cleanup/reuse initially, satisfying
+>=24h. Atomic unique-key arbitration and job/outbox transaction must prevent duplicate
+creation; exact concurrent SQL protocol remains open. Uncertain commit =>503 with
+possible-commit and same-key retry guidance; absent key cannot promise deduplication.
+
+### Mock payloads and successful results
+
+| Type | Payload | Result |
+| --- | --- | --- |
+| email | {"to":"user@example.com","subject":"Hello","body":"Welcome"} | {"message_id":"mock-email-123"} |
+| webhook | {"url":"https://example.com/hook","data":{"event":"created"}} | {"status_code":200} |
+| report | {"report_type":"sales","parameters":{"month":"2026-12"}} | {"file_url":"https://example.com/mock-reports/123"} |
+| batch | {"items":[{"id":"a"},{"id":"b"}]} | {"total_items":2,"processed_items":2} |
+
+All illustrated fields required. to: Pydantic EmailStr; subject and report_type:
+nonempty strings; body: string, empty allowed. url: Pydantic HttpUrl, including its
+built-in HTTP(S) syntax and 2083-character maximum.
+data/parameters: JSON objects. report_type is a mock label, no real report engine.
+items: JSON array of 1–10 arbitrary JSON values, with no item schema or content
+validation. Objects, strings, numbers, booleans, null and nested arrays are accepted;
+stable position supports checkpointing. Return 422 for empty or >10-item batches.
+All actions remain mocked. This supersedes the original object-only item rule.
+General request-body limits and other string ceilings remain unselected.
+
+## Shared Job response
+
+```json
+{
+  "id":"b8be3a18-cf64-45ce-987c-f38ee01bdc31",
+  "type":"batch",
+  "payload":{"items":[{"id":"a"},{"id":"b"}]},
+  "status":"pending",
+  "priority":1,
+  "attempts":0,
+  "max_attempts":3,
+  "retry_cycle":1,
+  "progress":{"completed_items":0,"total_items":2,"percent":0},
+  "result":null,
+  "error":null,
+  "available_at":"2026-12-03T12:00:00Z",
+  "created_at":"2026-12-03T12:00:00Z",
+  "updated_at":"2026-12-03T12:00:00Z",
+  "started_at":null,
+  "finished_at":null
+}
+```
+
+status: scheduled/pending/processing/completed/failed/cancelled. attempts counts
+current-cycle committed claims. result: matching type-specific object after success,
+otherwise null. error: null or {"code":"simulated_failure","message":"Mock webhook
+failed."}; lease expiry can use lease_expired. Safe messages, no traces. Existing
+error policy: retain through automatic waiting, clear on claim/manual retry.
+progress null for non-batch, otherwise checkpoint-derived object; percent rounded
+to two decimals. 100% checkpoint does not imply completed status. Automatic retry
+preserves checkpoint, manual retry resets it. started_at is current cycle's first
+claim; finished_at terminal transition. available_at is current eligibility, not
+immutable original schedule.
+
+## Retrieval and listing
+
+GET /jobs/{id}:200 Job, 404 job_not_found, 422 malformed UUID. No separate result/
+error routes needed. GET /jobs accepts optional single status and type combined
+with AND; limit integer 1–100 default20, offset integer>=0 default0. Fixed sort
+created_at DESC,id DESC. JobPage={"items":[Job],"limit":20,"offset":0,
+"next_offset":null}. Fetch one extra row to return next_offset=offset+limit if
+more exist. No total query. Full Job list rows favor consistency over smaller
+summaries. Offset pages can skip/repeat as data changes; cursor pagination is a
+future alternative, not a frozen snapshot of mutable status membership. Query/index
+plans remain to be validated; no extra index implicitly approved.
+
+## Cancellation and retry
+
+POST /jobs/{id}/cancel, no body: atomic pending/scheduled=>cancelled, set finished_at;
+return200 Job. Already cancelled=>200 current Job; other known statuses=>409
+job_not_cancellable. Missing=>404. Conditional transition races safely with claiming;
+no queue purge or interruption of processing jobs. Scheduled automatic retries can
+also be cancelled.
+
+POST /jobs/{id}/retry body {"expected_retry_cycle":1}, integer>=1 required:
+existing atomic FAILED+matching-cycle precondition, cycle increment, stored budget
+preserved, attempts0, immediately pending with outbox intent; clear result/error/
+started_at/finished_at and reset batch checkpoint. Return200 Job snapshot. Missing
+=>404; stale/ineligible=>409 retry_conflict with current status/cycle. Unlike cancel,
+no replay of prior successful retry; delayed repeats cannot grant another cycle.
+
+## HTTP error envelope
+
+```json
+{"error":{"code":"retry_conflict","message":"Job is no longer failed in the requested retry cycle.","details":{"current_status":"processing","current_retry_cycle":2}}}
+```
+
+HTTP error envelope differs from Job.error execution outcome. 422 validation_error:
+details.issues=[{"path":"payload.to","message":"Expected a valid email address."}].
+404 job_not_found; 409 conflicts above; 503 service_unavailable on unavailable or
+unconfirmed persistence; 500 internal_error for unexpected faults, safe message.
+Submission 503 explicitly explains possible commit and retry with same key. Broker
+outage alone does not reject a successfully persisted job/outbox.
+
+## Health
+
+```json
+{
+  "status":"healthy",
+  "checked_at":"2026-12-03T12:00:00Z",
+  "reasons":[],
+  "dependencies":{"database":{"status":"up","reason":null},"broker":{"status":"up","reason":null}},
+  "workers":{"fresh":{"idle":1,"busy":2,"draining":0},"reason":null},
+  "jobs":{"counts":{"scheduled":0,"pending":4,"processing":2,"completed":10,"failed":1,"cancelled":0},"reason":null},
+  "queue":{"ready_messages":4,"reason":null},
+  "outbox":{"outstanding_intents":0,"reason":null}
+}
+```
+
+Dependencies up/down/unknown. Missing fresh/counts/ready_messages/outstanding_intents
+=>null with reason, never invented zero. Existing policy: required DB/broker down/
+unknown=>503 unavailable; otherwise no fresh idle/busy workers or missing stats=>200
+degraded; else200 healthy. Fresh age<30s, busy-only capacity healthy. Queue counts
+selectable copies including duplicates, excluding reservations; outbox counts intent
+rows, jobs logical jobs. Independent bounded read-only observations, no atomic global
+snapshot or maintenance progress guarantee. Diagnostic 503 keeps this health schema,
+not the HTTP error envelope.
+
+## Agreement and remaining work
+
+User accepted the complete proposal: 201 creation, shared full Job responses,
+offset pagination, full original-submission comparison/normalization, lifetime key
+bindings, nonempty batch inputs, repeated-cancel success and guarded retry, plus
+the error and health schemas above. Alternatives remain documented as rationale,
+not pending choices.
+
+Still open: general request-body/other string limits, atomic SQL/concurrent-key
+protocol, database clock
+semantics, query/index plans and bounded health probe mechanics. No fingerprint
+column, new index, implementation or exact test seam is authorized by acceptance.
+
+## Validation refinement: Pydantic and mock batch scope
+
+User directed email/webhook validation to Pydantic and limited batches to ten items
+without checking item contents. Keep existing minimum one item; the prior object-only
+item restriction is superseded. At the JSON API boundary any JSON value is acceptable
+as an item. No item IDs, required properties, business rules or nested item models.
+The batch handler treats items as opaque mock work units and advances by array position.
+
+Use EmailStr (with its email-validator dependency) and HttpUrl; use Pydantic's native
+format/length errors and list min_length=1/max_length=10. Translate error location/message
+into the agreed 422 error.details.issues envelope; do not duplicate email/URL checks
+with handwritten regexes or replace this envelope with framework defaults. Exact
+library message wording is not a fixed API promise. Validation means syntax/constraints,
+not mailbox deliverability or URL reachability. No real outbound calls added.
+
+Comparison uses validated submission data, including standard Pydantic normalization;
+exact-string equality refers to those validated values. No additional normalization
+policy selected. Body-size limits remain distinct from the number of batch items.
+
+Documentation checked: Pydantic networks and errors documentation (EmailStr, HttpUrl,
+url_too_long, structured errors, bounded lists). Defaults verified for design guidance;
+exact compatible release still verified/pinned at setup. No application implementation.

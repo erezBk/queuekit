@@ -1,0 +1,4 @@
+interface:
+  display_name: "Small Project Defense"
+  short_description: "Explain decisions and rehearse small live changes"
+  default_prompt: "Use $small-project-defense for my end-to-end assignment."
