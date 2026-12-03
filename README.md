@@ -1,9 +1,9 @@
 # QueueKit
 
 Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
-execution transport. Specs 01–02 implement immediate/scheduled mock email and webhook
+execution transport. Specs 01–03 implement immediate/scheduled mock email and webhook
 jobs, durable idempotency, leased execution, exponential failure retry and guarded
-manual retry. Later specs add listing/cancellation, recovery, reports/batches and
+manual retry, filtered listing and waiting-job cancellation. Later specs add recovery, reports/batches and
 operational health. There is no frontend.
 
 ## Run
@@ -88,7 +88,50 @@ priority, original schedule, stored budget, key binding and historical attempts.
 On `503`, the command may have committed: GET the job, and retain the original
 `expected_retry_cycle` if resending. Never refresh it automatically.
 
+## Inspect and cancel queued work
+
+```sh
+curl -s 'http://localhost:8000/jobs?status=pending&type=email&limit=20&offset=0'
+curl -i -X POST http://localhost:8000/jobs/JOB_UUID/cancel
+```
+
+Listing returns full Job items, limit, offset and next_offset. Status/type filters
+combine with AND; limit is 1–100 (default 20), offset is nonnegative (default 0).
+Unknown/repeated query keys and malformed values return 422. Pages sort by
+created_at DESC, id DESC independently of execution priority. They fetch one extra
+row without a total count; inserts/state changes can shift later offset pages.
+Report/batch filters are valid even though their submission remains unsupported.
+
+Cancel takes an empty body and returns 200 after committing pending/scheduled to
+cancelled. Repeating it returns the original finished_at. Processing/completed/
+failed jobs return 409 job_not_cancellable; active work is never interrupted.
+Cancellation preserves prior error, timestamps, retry budget/cycle and history;
+it creates no attempt or publication intent. It also cancels automatic retry waits.
+A matching keyed submission still returns that cancelled job. No broker connection
+is needed: stale or late prompts are acknowledged without execution. A 503 may
+mean cancellation committed: GET the current job; resending cancel is safe.
+
+## Verify specs 01–03
+
+```sh
+python3 scripts/check-spec03.py
+```
+
+This runs all regressions, lint/format, representative listing EXPLAIN plans and
+spec 01–03 Compose journeys, including listing/cancellation while work waits and
+DB-only cancellation with RabbitMQ stopped. New HTTP/Store tests use an owned
+database per scenario. Cancellation tests force claim/scheduler winners and actual
+committed/rolled-back COMMIT reply loss. Separate Broker tests preload a fresh
+confirmed mixed-priority backlog; a test-only externally released action gate
+proves one real worker continues A, then selects high-priority C ahead of waiting B.
+Receive/claim/heartbeat/finalization remain production code. Returned prompts retain
+the native priority exception; no ordering of concurrent completions is asserted.
+Existing indexes are retained; the plan probe demonstrates scans/sorts on 2,000
+fixture rows, without promising large-data latency. Offset depth and payload bytes
+remain unbounded by a performance policy.
+
 ## Verify specs 01 and 02
+
 
 ```sh
 python3 scripts/check-spec02.py
@@ -223,7 +266,7 @@ remain `422 unsupported_job_type`. Invalid fields/types/JSON/keys/UUIDs use the 
 PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
 or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
 
-Cancellation/listing, reports/batches, expired-lease recovery, worker presence
+Reports/batches, expired-lease recovery, worker presence
 updates and diagnostic `/health` remain later work;
 these routes do not return placeholder success. A crashed/abandoned processing job
 can remain stranded until spec 04. No exactly-once external effects, PENDING prompt-

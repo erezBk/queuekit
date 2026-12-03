@@ -296,3 +296,19 @@ does not reject durable retry. DB-unavailable/unconfirmed POST retry returns 503
 with possible-commit guidance: GET current Job and retain the original expected
 cycle if resending. This intentionally neither replays old success nor silently
 refreshes the precondition. Scheduling/retry never change original key comparison.
+
+## Spec 03 accepted implementation refinements — 2026-12-03
+
+The user confirmed all D1–D5 recommendations and verification controls and requested
+implementation. GET /jobs now rejects unknown and repeated query keys, validates
+ASCII decimal integer text, and accepts all final status/type filters. The Store
+owns a single filtered created_at DESC/id DESC limit+1 query. Full Job serialization
+is shared with retrieval; no total/updated_at/ownership fields are added.
+
+POST cancel rejects any nonempty body, including {} and null, with the existing
+422 issues envelope. Under the job lock it preserves error, started_at, available_at,
+checkpoint and immutable/current-cycle fields, setting only status/finished_at and
+ensuring cleared ownership. Already cancelled is unchanged. Commit failure/uncertainty
+returns 503 with cancellation-specific possible-commit/GET/safe-resend guidance.
+No command receipt or request-internal reconciliation is added. Existing broker
+outages do not prevent a DB-acknowledged cancellation. See spec 03 for evidence.

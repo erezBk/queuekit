@@ -1,11 +1,11 @@
 # Implementation spec roadmap
 
 Status: six behavioral milestones accepted, with an environment-readiness milestone
-added first at the user’s request. Specs 00–02 are implemented and verified; see their
-evidence. Spec 01 recommendations and behavioral seams were accepted on 2026-12-03.
-Spec 02 D1–D6 and verification controls were explicitly approved on 2026-12-03;
-fresh spec 01+02 checks and composed demonstrations passed. Spec 03 is drafted for review;
-its D1–D5 and additional verification controls are unaccepted. Later implementation remains unauthorized.
+added first at the user's request. Specs 00–03 are implemented and verified. Spec 03
+D1–D5 and HTTP/Store/wire-fault/Broker/process controls were explicitly confirmed on
+2026-12-03; 69 tests, Ruff, query plans and composed journeys passed, with final
+evidence in its spec. Later
+implementation remains unauthorized.
 
 ## Purpose and authority
 

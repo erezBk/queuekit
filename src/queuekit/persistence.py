@@ -16,7 +16,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from queuekit.config import Settings
-from queuekit.models import Job, Rejection
+from queuekit.models import Job, JobPage, Rejection
 
 
 @dataclass(frozen=True)
@@ -139,6 +139,30 @@ class Store:
         async with self.connection() as conn:
             row = await (await conn.execute("SELECT * FROM jobs WHERE id=%s", (job_id,))).fetchone()
             return Job.from_row(row) if row else None
+
+    async def list_jobs(self, limit=20, offset=0, status=None, type=None):
+        filters, params = [], []
+        for name, value in (("status", status), ("type", type)):
+            if value is not None:
+                filters.append(f"{name}=%s")
+                params.append(value)
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        async with self.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT * FROM jobs"
+                    + where
+                    + " ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s",
+                    # PostgreSQL OFFSET is int8; larger nonnegative offsets are also empty.
+                    (*params, limit + 1, min(offset, 2**63 - 1)),
+                )
+            ).fetchall()
+            return JobPage(
+                items=[Job.from_row(row) for row in rows[:limit]],
+                limit=limit,
+                offset=offset,
+                next_offset=offset + limit if len(rows) > limit else None,
+            )
 
     async def inspect(self, job_id):
         """Diagnostic persistence contract, not an HTTP representation or ownership proof."""
@@ -321,6 +345,24 @@ class Store:
             ):
                 raise RuntimeError("Owned job has no unresolved matching attempt")
             return "owned"
+
+    async def cancel(self, job_id):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            if row is None:
+                raise Rejection(404, "job_not_found", "Job was not found.")
+            if row["status"] not in ("pending", "scheduled", "cancelled"):
+                raise Rejection(409, "job_not_cancellable", "Job cannot be cancelled.")
+            if row["status"] != "cancelled":
+                row = await (
+                    await conn.execute(
+                        """UPDATE jobs SET status='cancelled',finished_at=%s,
+                        ownership_token=NULL,lease_expires_at=NULL WHERE id=%s RETURNING *""",
+                        (now, job_id),
+                    )
+                ).fetchone()
+            result = Job.from_row(row)
+        return result  # Never return success before COMMIT acknowledgement.
 
     async def retry(self, job_id, expected_retry_cycle):
         async with self.connection() as conn:

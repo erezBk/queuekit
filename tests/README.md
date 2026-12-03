@@ -4,7 +4,7 @@ Spec 01's seams and spec 02's additional operations, D1–D6 and deterministic
 worker startup controls were explicitly accepted on 2026-12-03. Run all checks on fresh owned resources:
 
 ```sh
-python3 scripts/check-spec02.py
+python3 scripts/check-spec03.py
 ```
 
 Host dependencies: Python 3.11+ and Docker/Compose. The command builds the locked
@@ -72,3 +72,33 @@ webhooks retain 1–2s sleeps and perform no outbound HTTP. Statistical assertio
 are intentionally absent. Fault coverage is finite; recovery and the full outage
 matrix remain spec 04. The original check-spec01 command still runs regressions
 and its baseline demonstrations; check-spec02 adds the composed retry journeys.
+
+
+## Spec 03 verification
+
+D1–D5 and the new seams/controls were explicitly confirmed before tests were written.
+`test_controls.py` covers full default/filtered/tied/last/empty pages, pagination and
+unknown/repeated/invalid query keys; pending/scheduled cancellation, strict no-body
+commands, key replay/conflict and ineligible states; concurrent cancels; unchanged
+retry summary/checkpoint/history; forced claim/cancel and scheduler/cancel winners;
+post-lock wall-time sampling; no promotion of cancelled initial/automatic retry
+waits; and committed/rolled-back actual COMMIT reply loss through public HTTP.
+A read during the original blocked commit is deliberately shown not to prove rollback.
+
+`test_control_transport.py` separately preloads a fresh confirmed mixed-priority
+quorum queue and observes 3,2,1 through sequential Broker receive/ack operations.
+`gated_worker.py` gates only mock action completion over test-local TCP. Production
+receive/claim/heartbeat/watchdog/finalization execute normally. Observed gate IDs
+and broker ready counts prove non-preemption, no private waiting buffer, A/C/B
+execution and retirement of both prepublished and late cancelled prompts.
+Native returned-priority behavior is intentionally not constrained by these tests.
+
+`conftest.py` gives listing/race scenarios their own entire database population,
+creates/migrates it and drops only that owned database, even on failure. External
+row locks, deferred triggers and pg_blocking_pids establish transaction barriers;
+no sleep alone is used to choose a race winner. Outbox fixtures independently test
+priority, age and stable intent-ID ties before a small selection limit.
+`list_query_plans.py` separately owns/cleans its representative plan database.
+`check-spec03.py` adds query-plan output and composed listing/cancel/broker-outage
+journeys to all spec 01/02 checks; full priority evidence stays in the controlled
+Broker/process scenarios. Fault coverage is finite; recovery remains spec 04.

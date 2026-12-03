@@ -1,6 +1,6 @@
 # Current System Design
 
-Status: full-system design with incremental delivery. Specs 00–02 have application
+Status: full-system design with incremental delivery. Specs 00–03 have application
 implementation; later lifecycle features remain planned. This document consolidates
 agreed behavior, including future behavior; implemented scope is distinguished below.
 
@@ -117,6 +117,33 @@ cycle timestamps, ownership and any batch checkpoint. Ambiguous commit returns 5
 GET current job, and retain the original expected cycle if resending. Do not replay
 old success or infer another cycle is authorized. Full recovery remains spec 04;
 a crashed or unresolved PROCESSING job can still be stranded.
+
+## Spec 03 implementation and accepted protocols
+
+The user explicitly confirmed D1–D5 and HTTP/Store/wire-fault/Broker/process
+verification controls on 2026-12-03. GET /jobs and POST /jobs/{id}/cancel are now
+implemented; later recovery/types/diagnostic-health scope remains planned.
+
+Listing validates a single status/type plus decimal limit 1–100 and offset >=0,
+rejecting unknown/repeated keys. Store owns one parameterized AND-filtered query
+ordered by created_at DESC/id DESC, fetching limit+1, returning full Jobs without
+a total. Existing indexes are retained after representative EXPLAIN inspection;
+offset pages shift with concurrent changes and have no stable snapshot or byte cap.
+
+Cancellation shares claim/scheduler job-row locking and samples clock_timestamp()
+after locking. Only pending/scheduled change to cancelled with finished_at; repeat
+cancel is unchanged success. Processing (even expired), completed and failed conflict.
+It preserves error, started_at, eligibility, checkpoint, budget/cycle, identity,
+original input/key and all historical attempts/intents. Ownership stays cleared.
+Nonempty command bodies are invalid. Return success only after acknowledged COMMIT;
+unconfirmed/unavailable requests return cancellation-specific GET/safe-resend advice.
+
+Cancel never contacts RabbitMQ or deletes outbox intents. Existing worker state
+classification retires stale/late cancelled prompts without an action/new attempt.
+No recovery or exactly-once external-effect guarantee is introduced. Separate outbox,
+fresh Broker and causally gated single-worker checks establish priority scope without
+weakening the native returned-message exception. Test gates exist only in a test
+entry point; production policies and dependencies are unchanged.
 
 ## Responsibilities and deployment
 

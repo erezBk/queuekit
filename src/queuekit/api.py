@@ -8,8 +8,9 @@ import psycopg
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
-from queuekit.models import Job, Rejection, RetryRequest, Submission
+from queuekit.models import Job, JobPage, ListQuery, Rejection, RetryRequest, Submission
 from queuekit.persistence import Store
 
 app = FastAPI(title="QueueKit", docs_url=None, redoc_url=None)
@@ -53,6 +54,8 @@ async def unavailable_handler(request, exc):
             "Retry may have committed. GET the current job; if resending, retain "
             "the same expected_retry_cycle."
         )
+    elif request.method == "POST" and request.url.path.endswith("/cancel"):
+        message = "Cancellation may have committed. GET the current job; resending cancel is safe."
     elif request.method == "POST":
         message = (
             "Submission may have committed. Retry the same input with the same Idempotency-Key."
@@ -99,6 +102,23 @@ async def submit(body: Submission, request: Request, idempotency_key: str | None
     )
 
 
+@app.get("/jobs", response_model=JobPage)
+async def list_jobs(request: Request):
+    for key in request.query_params:
+        if len(request.query_params.getlist(key)) > 1:
+            raise Rejection(
+                422,
+                "validation_error",
+                "Invalid request.",
+                {"issues": [{"path": key, "message": "Expected a single query value."}]},
+            )
+    try:
+        query = ListQuery.model_validate(dict(request.query_params))
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+    return await store.list_jobs(**query.model_dump())
+
+
 @app.get("/jobs/{job_id}", response_model=Job)
 async def retrieve(job_id: UUID):
     job = await store.get(job_id)
@@ -110,3 +130,15 @@ async def retrieve(job_id: UUID):
 @app.post("/jobs/{job_id}/retry", response_model=Job)
 async def retry(job_id: UUID, body: RetryRequest):
     return await store.retry(job_id, body.expected_retry_cycle)
+
+
+@app.post("/jobs/{job_id}/cancel", response_model=Job)
+async def cancel(job_id: UUID, request: Request):
+    if await request.body():
+        raise Rejection(
+            422,
+            "validation_error",
+            "Invalid request.",
+            {"issues": [{"path": "body", "message": "Cancellation takes no request body."}]},
+        )
+    return await store.cancel(job_id)

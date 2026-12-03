@@ -329,3 +329,14 @@ or application retry boost. Supersedes unconditional P4 above and any earlier
 original priority and DB retry/backoff agreements stand. User's sub-percent/1%
 expectation is unmeasured, not a guarantee or assumed limit. Topology/client/config
 remain open. See [technology agreement](06-queue-technology.md#agreement-rabbitmq-with-returned-message-priority-exception).
+
+## Spec 03 verification refinement — 2026-12-03
+
+The user accepted D5 and the proposed real Broker/Store/process controls. Separate
+checks verify full outbox priority/time/ID selection before LIMIT and fresh confirmed
+RabbitMQ selection in order 3,2,1. A test-only TCP action gate holds low-priority A
+while low B and high C are positively confirmed. Observed ready counts show both
+remain selectable; releasing A causes C then B to reach their action gates, through
+the production receive/claim/heartbeat/finalization path. This does not change the
+accepted returned-message exception or assert global ordering over unpublished work
+or concurrent starts/completions. No production priority framework/control is added.
