@@ -339,3 +339,15 @@ Spec 05 report/batch work and spec 06 presence/health remain future milestones;
 Q3, maintenance progress monitoring, replication, PENDING repair and general byte
 ceilings remain deferred. Earlier "no later implementation authorized" statements
 are historical for specs 00–03 and do not restrict this explicit spec 04 request.
+
+
+## Spec 05 draft handoff — 2026-12-03
+
+[Spec 05](specs/05-execute-reports-and-resumable-batches.md) proposes report/batch
+execution, conditional prefix advancement and serialized checkpoint reconciliation.
+D1–D6 and expanded item-boundary/wire-fault verification await review, beginning
+with D1 as recorded in the resume pointer. Existing payload/progress, automatic
+resume, manual reset and full-checkpoint exhaustion behavior remain agreed.
+Historical checkpoint snapshots are proposed for omission, not newly agreed;
+real external-action key scope remains deferred. No implementation/new tests are
+authorized by generation. Spec 06 and deferred Q3 retain their existing scope.
