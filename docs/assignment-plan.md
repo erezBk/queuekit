@@ -2,13 +2,13 @@
 
 ## Resume here
 
-- **Phase:** implementation-spec planning; environment readiness precedes behavioral implementation.
-- **Latest completed work:** user accepted sequential detailed-spec preparation: retain the full roadmap, implement/verify spec 00, then draft spec 01 from authoritative contracts plus verified code/evidence; repeat for later milestones. No setup execution or new detailed specs this turn.
-- **Current input:** [roadmap](specs/README.md), [spec 00](specs/00-environment-readiness.md), [system design](system-design.md), [API contract](design-questions/09-api-contract.md), and [open contracts](open-design-questions.md). Q3 remains deferred.
-- **Latest agreement / awaiting input:** setup-first and six behavioral boundaries are accepted. Sequential detailed-spec workflow accepted: each milestone closes with verification, code/design reconciliation, evidence and commit; prepare the next spec only from that verified baseline. Existing code is evidence of current behavior, not authority to override agreed requirements. Test seams and unresolved mechanics remain unconfirmed.
-- **Next planned work:** proceed next with spec 00 setup choices/execution, then prepare spec 01. Do not draft all six detailed specs now. Keep future requirements visible during each implementation and surface architectural conflicts early. Do not infer acceptance of the earlier S12 SQL proposal.
-- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout, requested_scheduled_at and starting indexes; public API/validation; RabbitMQ with durable shared quorum queue and accepted native returned-priority exception. Versions/client/configuration and exact test seams remain open. See [current register](open-design-questions.md) for the remaining contracts.
-- **Deferred scope:** optional DLQ, aging, post-publication PENDING repair (including adaptive timing), policy/admin controls and maintenance-progress monitoring remain deferred; frontend ideas stay in [UI backlog](ui-ideas.md). Keep interview-worthy learning notes in ignored interview-prep/ as required by AGENTS.md.
+- **Phase:** spec 00 environment readiness implemented and verified; application behavior remains unimplemented.
+- **Latest completed work:** pinned dependency lock and shared app image, Compose dependencies, disposable SQL/migration and quorum-broker smoke probes. Final development check passed twice; isolated source/fresh-volume check passed. See [spec 00 evidence](specs/00-environment-readiness.md) and [tooling choices](specs/00-tooling.md).
+- **Current input:** [roadmap](specs/README.md), [system design](system-design.md), [API contract](design-questions/09-api-contract.md), and [open contracts](open-design-questions.md).
+- **Awaiting input:** no setup proposal pending. Public application/persistence test seams and unresolved mechanics remain unconfirmed; the earlier S12 SQL proposal is not accepted.
+- **Next planned work:** prepare detailed spec 01 from the verified setup baseline and authoritative contracts; resolve its required SQL/publication/claim/shutdown questions and confirm behavioral test seams before affected implementation. Do not draft all later detailed specs now.
+- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; application protocol details remain open.
+- **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
 Maintain this section after every design-discussion turn, including explanations
 without agreement. It controls where to resume; [system-design.md](system-design.md)

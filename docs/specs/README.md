@@ -2,7 +2,7 @@
 
 Status: six behavioral milestones accepted, with an environment-readiness milestone
 added first at the user’s request. Detailed specs and test seams remain to be settled.
-This roadmap records planning, not completed setup or application implementation.
+Spec 00 is implemented and verified; see its evidence. Application milestones remain planning.
 
 ## Purpose and authority
 

@@ -791,3 +791,12 @@ is deferred; its incomplete protocol is not required for initial delivery. Exact
 have run; documentation/source research is not runtime proof. Design/documentation
 only; application implementation remains unauthorized.
 
+
+## Spec 00 implementation configuration
+
+Selected RabbitMQ 4.4.1 / aio-pika 10.2.3 after current release verification;
+identical 1–3 priority mapping, durable quorum declaration, disabled delivery limit,
+reject-publish overflow and persistent mandatory confirmed publication. See
+[tooling record](../specs/00-tooling.md) for reasons and smoke evidence. Retained
+single-node volume and accepted returned-message exception stand. Application
+receive/claim/reconnection and unresolved-delivery timeouts remain later work.

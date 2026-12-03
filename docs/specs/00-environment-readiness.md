@@ -1,7 +1,7 @@
 # Spec 00 — Environment readiness
 
-Status: setup milestone requested by user; completion criteria drafted. Not executed.
-Dependency choices and numerical pins are still open.
+Status: complete — implemented and verified on 2026-12-03.
+Selected pins, compatibility sources and trade-offs: [tooling record](00-tooling.md).
 
 ## Outcome
 
@@ -70,6 +70,42 @@ Public application/persistence test seams still require confirmation.
 
 ## Evidence
 
-Not run. Populate with actual versions, commands, outcomes and remaining blockers.
-Successful setup reduces environment uncertainty; future implementation must still
-handle runtime service failures and may require dependency adjustments.
+Verified on macOS ARM64 / Docker Desktop Linux containers on 2026-12-03.
+Docker CLI/server 29.7.2; Compose 5.5.0 supports the required Compose v2 syntax.
+Docker was installed but initially stopped; started the existing installation.
+No host tool installation/replacement was required. Dependency resolution used a
+temporary uv 0.13.12 binary because host uv 0.8.14 could not locate the initially
+considered Python 3.14.10. Final Python is 3.15.2, with compatible binary wheels.
+All four base/service images are pinned by version plus registry digest.
+
+| Criterion | Executed evidence | Result |
+| --- | --- | --- |
+| 1 | `uv sync --locked` using uv 0.13.12; `docker compose build app`; container `uv sync --locked --no-dev --no-install-project` | Pass, generated lock with hashes; host and Linux ARM64 install |
+| 2 | `docker compose config --quiet`; `up -d --wait --wait-timeout 180 postgres rabbitmq` | Pass, both dependencies healthy |
+| 3 | `sh scripts/check-environment.sh` runs Psycopg in app container | Pass, SELECT plus committed row and deliberately rolled-back row; fresh connection after restart sees only committed row |
+| 4 | Same smoke command: aio-pika persistent mandatory sends with positive Basic.Ack, whole backlog published before receiving | Pass, durable quorum queue; order 3, 2, 1; manual acknowledgements |
+| 5 | Same command restarts both dependencies with retained volumes, verifies token message and SQL row | Pass, persistent unconsumed message and SQL row survived; named schema/database/queue cleaned |
+| 6 | Final script ran twice consecutively on `queuekit`; same files copied without venv/cache/.env to isolated `/tmp/queuekit-clean-final-…`, run with `COMPOSE_PROJECT_NAME=queuekit-fresh-final` | Pass, both repeat runs and fresh volume run exited 0, including cleanup |
+| 7 | README contains setup/smoke/shutdown, isolation, tooling, outcomes and observed failures | Complete |
+
+The disposable migration check applies a Yoyo SQL migration through its Psycopg 3
+backend, verifies it is recorded, rolls it back and checks table absence, then drops
+only its uniquely named database. No application schema/migration is installed.
+Actual runtime versions: Python 3.15.2; PostgreSQL 19.0; RabbitMQ 4.4.1;
+Psycopg 3.3.9; aio-pika 10.2.3; FastAPI 0.165.1; Pydantic 2.14.4;
+Uvicorn 0.55.0; Yoyo 9.0.0. FastAPI/Pydantic imports were also exercised in the
+application image. Ruff check/format, shell syntax and `git diff --check` pass.
+
+Observed and fixed: quorum queues reject queue.delete with `if-unused=True`;
+cleanup now deletes only the random run-owned queue without that flag. The failed
+run's named queue was removed and final inspection found no smoke databases,
+schemas or queues. A Compose project-name mismatch during setup was corrected with
+an explicit default name. Early temporary projects are disposable, separate from
+`queuekit`. Host Python TLS metadata retrieval failed with its certificate store;
+system curl and uv fetched metadata/packages with certificate verification intact.
+
+Limitations: verified on ARM64 only; this is ordinary single-node retained-storage
+restart evidence, not HA, host-power-loss durability, capacity or lifecycle safety.
+No API/worker/maintenance behavior, application queue, application schema or public
+test seam is implemented. These remain for spec 01 and subsequent milestones.
+Future runtime failures still need application handling.
