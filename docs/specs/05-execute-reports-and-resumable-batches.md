@@ -232,3 +232,7 @@ post-lock time, COMMIT acknowledgement, token retention, supervision and test-co
 isolation. No new endpoint/schema/dependency or unrequested spec 06 behavior was added.
 The simple worker loop and Store operations retain existing module ownership;
 no generic handler engine or per-item orchestration was introduced.
+
+Verified implementation commit: `5716414` (`Implement spec 05 reports and resumable
+batches`) on `impl/spec-5`. The following evidence-only commit records this revision;
+it changes no runtime code or test behavior.
