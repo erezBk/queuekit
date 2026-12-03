@@ -1,0 +1,264 @@
+"""Authoritative lifecycle operations; each write owns its entire bounded transaction.
+
+Fresh connections use READ COMMITTED. A job row is locked before clock sampling or
+attempt mutation. Reconciliation takes that same lock, including after an uncertain
+COMMIT, so an old visible version is never evidence that an in-flight write rolled back.
+"""
+
+import asyncio
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from queuekit.config import Settings
+from queuekit.models import Job, Rejection
+
+
+@dataclass(frozen=True)
+class Claim:
+    kind: str
+    job: Job | None = None
+    token: UUID | None = None
+    ttl: float = 0
+
+
+class Store:
+    def __init__(self, settings=None, conninfo=""):
+        self.conninfo = conninfo
+        self.settings = settings or Settings.from_env()
+
+    @asynccontextmanager
+    async def connection(self):
+        async with asyncio.timeout(self.settings.db_timeout):
+            async with await psycopg.AsyncConnection.connect(
+                self.conninfo,
+                connect_timeout=max(1, int(self.settings.db_timeout)),
+                row_factory=dict_row,
+                options="-c statement_timeout=3000 -c lock_timeout=3000 -c timezone=UTC",
+            ) as conn:
+                await conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                yield conn
+
+    async def submit(self, submission, key=None):
+        if submission.type != "email":
+            raise Rejection(422, "unsupported_job_type", "This release supports email jobs only.")
+        candidate = uuid4()
+        async with self.connection() as conn:
+            # Existing-key resolution precedes new-work eligibility; validation precedes this call.
+            if key is not None:
+                existing = await self._existing(conn, submission, key)
+                if existing:
+                    return existing, False
+            now = (await (await conn.execute("SELECT clock_timestamp() AS now")).fetchone())["now"]
+            if submission.scheduled_at is not None and submission.scheduled_at > now:
+                raise Rejection(
+                    422, "unsupported_schedule", "Future scheduling is not available yet."
+                )
+            row = await (
+                await conn.execute(
+                    """INSERT INTO jobs (id,type,payload,status,priority,max_attempts,
+                    requested_scheduled_at,available_at,created_at,idempotency_key)
+                VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (idempotency_key) DO NOTHING RETURNING *""",
+                    (
+                        candidate,
+                        submission.type,
+                        Jsonb(submission.payload),
+                        submission.priority,
+                        self.settings.max_attempts,
+                        submission.scheduled_at,
+                        now,
+                        now,
+                        key,
+                    ),
+                )
+            ).fetchone()
+            if row is None:
+                existing = await self._existing(conn, submission, key)
+                if existing is None:
+                    raise psycopg.OperationalError("Concurrent key winner could not be resolved")
+                result = existing, False
+            else:
+                await conn.execute(
+                    "INSERT INTO outbox (id,job_id,created_at) VALUES (%s,%s,%s)",
+                    (uuid4(), candidate, now),
+                )
+                result = Job.from_row(row), True
+        return result  # connection context has confirmed COMMIT
+
+    async def _existing(self, conn, submission, key):
+        row = await (
+            await conn.execute(
+                """SELECT *, (type=%s AND payload=%s AND priority=%s
+                AND requested_scheduled_at IS NOT DISTINCT FROM %s::timestamptz) AS matches
+            FROM jobs WHERE idempotency_key=%s""",
+                (
+                    submission.type,
+                    Jsonb(submission.payload),
+                    submission.priority,
+                    submission.scheduled_at,
+                    key,
+                ),
+            )
+        ).fetchone()
+        if row is None:
+            return None
+        if not row["matches"]:
+            raise Rejection(409, "idempotency_conflict", "Key is already bound to different input.")
+        return Job.from_row(row)
+
+    async def get(self, job_id):
+        async with self.connection() as conn:
+            row = await (await conn.execute("SELECT * FROM jobs WHERE id=%s", (job_id,))).fetchone()
+            return Job.from_row(row) if row else None
+
+    async def inspect(self, job_id):
+        """Diagnostic persistence contract, not an HTTP representation or ownership proof."""
+        async with self.connection() as conn:
+            await conn.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE", (job_id,))
+            attempts = await (
+                await conn.execute(
+                    "SELECT * FROM job_attempts WHERE job_id=%s "
+                    "ORDER BY retry_cycle,attempt_number",
+                    (job_id,),
+                )
+            ).fetchall()
+            intents = await (
+                await conn.execute(
+                    "SELECT * FROM outbox WHERE job_id=%s ORDER BY created_at,id",
+                    (job_id,),
+                )
+            ).fetchall()
+            return {"attempts": attempts, "intents": intents}
+
+    async def register_worker(self, worker_id):
+        async with self.connection() as conn:
+            await conn.execute(
+                """INSERT INTO workers (id,started_at,last_seen_at,mode)
+                VALUES (%s,clock_timestamp(),clock_timestamp(),'idle')
+                ON CONFLICT (id) DO NOTHING""",
+                (worker_id,),
+            )
+
+    async def _locked(self, conn, job_id):
+        row = await (
+            await conn.execute(
+                "SELECT * FROM jobs WHERE id=%s FOR UPDATE",
+                (job_id,),
+            )
+        ).fetchone()
+        now = (await (await conn.execute("SELECT clock_timestamp() AS now")).fetchone())["now"]
+        return row, now
+
+    def _claim_state(self, row, now, token):
+        if row is None:
+            return Claim("missing")
+        job = Job.from_row(row)
+        if row["status"] == "processing" and row["ownership_token"] == token:
+            ttl = (row["lease_expires_at"] - now).total_seconds()
+            return Claim("owned" if ttl > 0 else "expired", job, token, max(0, ttl))
+        return Claim(row["status"], job)
+
+    async def claim(self, job_id, worker_id, token):
+        """Token is generated by the caller BEFORE this operation and retained on uncertainty."""
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            if row is None or row["status"] != "pending" or row["attempts"] >= row["max_attempts"]:
+                result = self._claim_state(row, now, token)
+            else:
+                row = await (
+                    await conn.execute(
+                        """UPDATE jobs SET status='processing',
+                    ownership_token=%s, lease_expires_at=%s,
+                    attempts=attempts+1, started_at=COALESCE(started_at,%s), error=NULL
+                    WHERE id=%s RETURNING *""",
+                        (token, now + timedelta(seconds=self.settings.lease_seconds), now, job_id),
+                    )
+                ).fetchone()
+                await conn.execute(
+                    """INSERT INTO job_attempts
+                    (ownership_token,job_id,retry_cycle,attempt_number,worker_id,claimed_at)
+                    VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (token, job_id, row["retry_cycle"], row["attempts"], worker_id, now),
+                )
+                result = self._claim_state(row, now, token)
+        return result
+
+    async def reconcile_claim(self, job_id, token):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            result = self._claim_state(row, now, token)
+        return result
+
+    async def renew(self, job_id, token):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            state = self._claim_state(row, now, token)
+            if state.kind != "owned":
+                return None
+            await conn.execute(
+                "UPDATE jobs SET lease_expires_at=%s WHERE id=%s",
+                (now + timedelta(seconds=self.settings.lease_seconds), job_id),
+            )
+        return self.settings.lease_seconds
+
+    async def complete(self, job_id, token, result):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            if self._claim_state(row, now, token).kind != "owned":
+                return False
+            await conn.execute(
+                """UPDATE jobs SET status='completed',result=%s,error=NULL,finished_at=%s,
+                ownership_token=NULL,lease_expires_at=NULL WHERE id=%s""",
+                (Jsonb(result), now, job_id),
+            )
+            cursor = await conn.execute(
+                """UPDATE job_attempts SET outcome='completed',outcome_recorded_at=%s
+                WHERE ownership_token=%s AND job_id=%s AND outcome IS NULL""",
+                (now, token, job_id),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("Owned job has no unresolved matching attempt")
+        return True
+
+    async def reconcile_completion(self, job_id, token):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            attempt = await (
+                await conn.execute(
+                    "SELECT outcome FROM job_attempts WHERE ownership_token=%s AND job_id=%s",
+                    (token, job_id),
+                )
+            ).fetchone()
+            if (
+                row
+                and row["status"] == "completed"
+                and attempt
+                and attempt["outcome"] == "completed"
+            ):
+                return "completed"
+            return "owned" if self._claim_state(row, now, token).kind == "owned" else "lost"
+
+    async def pending_intents(self, limit=20):
+        async with self.connection() as conn:
+            return await (
+                await conn.execute(
+                    """SELECT o.id,o.job_id,j.priority FROM outbox o JOIN jobs j ON j.id=o.job_id
+                WHERE o.published_at IS NULL
+                ORDER BY j.priority DESC,o.created_at ASC,o.id ASC LIMIT %s""",
+                    (limit,),
+                )
+            ).fetchall()
+
+    async def mark_published(self, intent_id):
+        async with self.connection() as conn:
+            await conn.execute(
+                "UPDATE outbox SET published_at=clock_timestamp() "
+                "WHERE id=%s AND published_at IS NULL",
+                (intent_id,),
+            )

@@ -459,3 +459,13 @@ an agreed scope change. Existing health cannot prove maintenance progress.
 User explicitly agreed to defer additional maintenance visibility after the PDF
 scope check, and redirected the next topic to priority before technology selection.
 Existing worker registry/health and maintenance supervision agreements remain intact.
+
+
+## Spec 01 protocol acceptance and implementation (2026-12-03)
+
+User accepted D1–D9 and the proposed real HTTP/persistence/transport seams and
+requested implementation, superseding historical unaccepted-protocol statements
+for this milestone. Claim/renew/complete and reconciliation share job-row locking and post-lock wall-clock sampling. Monotonic local budgets, conditional renewal after outages and bounded drain are implemented; expired-lease recovery remains spec 04. Reconciliation retains the attempted token and serializes with an in-flight COMMIT.
+See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
+Later feature implementation remains outside this acceptance.

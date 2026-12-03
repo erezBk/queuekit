@@ -1,9 +1,8 @@
 # Current System Design
 
-Status: design in progress; no application behavior has been implemented.
-This document consolidates agreed behavior. It is an implementation guide under
-construction, not a finalized schema or deployment plan. Requirements still awaiting
-design are explicitly distinguished from decisions below.
+Status: full-system design with incremental delivery. Specs 00 and 01 have application
+implementation; later lifecycle features remain planned. This document consolidates
+agreed behavior, including future behavior; implemented scope is distinguished below.
 
 ## How to maintain this document
 
@@ -18,15 +17,65 @@ into decisions. Split this document only when its size makes navigation difficul
 - [Decision summary](../DECISIONS.md): concise submission-facing rationale.
 - [Open question register](open-design-questions.md): unresolved cross-topic contracts.
 
+## Spec 01 implementation and accepted protocols
+
+User authorized implementation and accepted D1–D9 and the HTTP/persistence/transport
+verification seams on 2026-12-03. The [protocol record](specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+settles earlier open SQL, transport, timeout and basic drain details for this slice.
+The code now installs the accepted four tables/six indexes through Yoyo, and runs
+API, worker and a single outbox publisher as separate roles. Only immediate mock
+email submission/retrieval/completion and dependency-free liveness are exposed.
+Future schedules and other valid types return explicit temporary 422 errors;
+validation precedes key lookup, and existing email-key replay/conflict precedes
+new schedule eligibility. Later operations have no placeholder success routes.
+
+READ COMMITTED is explicitly set per operation. Unique-key INSERT arbitration and
+a separate fresh SELECT compare original fields with JSONB equality; requested
+schedule is immutable UTC input. Job/outbox commit together. All claim, renewal,
+completion and reconciliation operations lock the job row before sampling
+clock_timestamp(); job-before-attempt lock order is consistent. Reconciliation on
+a fresh connection waits for the original in-flight transaction before inspecting
+the token/state/lease. An acknowledged commit is required for new submission success.
+Every successful claim installs a token/lease and records one attempt; only an
+unexpired owner may renew or finalize job and attempt atomically.
+
+The publisher selects 20 fully ordered intents, performs broker I/O outside SQL
+locks and marks only after mandatory positive confirmation. A crash/uncertain mark
+can duplicate sends. Idle-only basic.get reserves one delivery without a waiting
+buffer. Non-robust connections and bounded close recover unresolved deliveries;
+ack write failure is ambiguous with this client, so delivery tags are not blindly
+retried. Confirmed ownership survives broker acknowledgement failure while its
+lease stays valid. Missing/noneligible authoritative states are acknowledged
+without handler execution. No consumer performs expired-lease recovery.
+
+Defaults: operation DB/broker 5s, SQL statement/lock 3s, reconnect/idle poll 1s,
+lease 30s, heartbeat 10s, local margin 1s, outage wait 10s and worker drain 15s.
+A conservative monotonic deadline begins before each granting operation, also
+capped by remaining DB TTL; it wins over longer outage/operation/drain settings.
+An independent lease watchdog stops local work even while bounded driver
+cancellation cleanup completes (up to ten additional seconds). Observed ownership
+failure also stops local work. Temporary DB renewal failure pauses
+progress and resumes only after a conditional valid-owner renewal. Uncertain
+completion retains the action result and reconciles without rerunning the handler.
+
+UUID4 IDs, restrictive FKs including attempt worker identity, ownership pairs,
+terminal/result and attempt-outcome pairing checks are installed; no cleanup or
+cascade deletion exists. Worker rows provide historical identity, not live presence.
+No general body ceiling is selected; invalid Unicode/NUL/nonfinite numbers are
+rejected before persistence to respect JSON/PostgreSQL representability.
+Scheduler/retry/recovery, presence and diagnostic health remain future milestones;
+an abandoned processing job may stay stranded until spec 04. The broader lifecycle
+sections below describe the final agreed design, not additional implemented routes.
+
 ## Responsibilities and deployment
 
 | Responsibility | Agreed behavior | Still open |
 | --- | --- | --- |
-| API | FastAPI with Pydantic for API data models and input validation. Accept submissions and expose job operations required by the brief; immediate submission persists job and outbox intent atomically | Concrete version pins, general request-body/other string limits and atomic idempotency SQL mechanics; original-input storage agreed |
-| Database | PostgreSQL. Authority for lifecycle, eligibility, attempts, ownership, and results; stores durable publication intent | Concrete version pin, particular driver, migrations, exact locking/clock semantics and remaining cross-field/retention contracts; four-table layout and starting indexes agreed |
-| Queue | RabbitMQ selected; carries job-ID prompts without execution authority; native returned-message priority exception accepted | Pinned broker/client, configuration and concrete protocol |
-| Outbox publisher | Retries outstanding publication intent; marks published after queue acceptance; may publish duplicates | Polling, concurrent publishers, publication confirmation; placed in maintenance |
-| Worker | Claims atomically, executes only after claim commit, renews lease, and uses conditional ownership-checked updates | Internal handler interfaces, bounded heartbeat operations, shutdown and concrete uncertain-commit verification; async execution and heartbeat timing agreed |
+| API | FastAPI with Pydantic for API data models and input validation. Accept submissions and expose job operations required by the brief; immediate submission persists job and outbox intent atomically | General body/string limits remain an accepted interim gap; remaining routes await later specs |
+| Database | PostgreSQL. Authority for lifecycle, eligibility, attempts, ownership, and results; stores durable publication intent | Later transition protocols and any future cleanup/retention policy |
+| Queue | RabbitMQ selected; carries job-ID prompts without execution authority; native returned-message priority exception accepted | HA/multiple maintenance instances are out of scope |
+| Outbox publisher | Retries outstanding publication intent; marks published after queue acceptance; may publish duplicates | Concurrent publishers need future coordination; one publisher implemented |
+| Worker | Claims atomically, executes only after claim commit, renews lease, and uses conditional ownership-checked updates | Later handler/checkpoint behavior and expanded spec 04 fault verification |
 | Recovery | Sole authority for lease-expiry transitions; periodically detects expired PROCESSING claims and conditionally schedules retry or records terminal failure | Concurrent scan/transition implementation; placed in maintenance, scan every 5s |
 | Scheduler | Makes due SCHEDULED jobs PENDING and creates outbox intent atomically | Polling, concurrency; placed in maintenance |
 
@@ -44,13 +93,14 @@ atomic transition/duplicate-safety requirements. Independent loops prevent broke
 failure from blocking DB-only scheduling/recovery. Expected dependency failures use
 bounded retries; unexpected loop termination must be observed and cause visible
 failure/process restart rather than silent partial maintenance. Exact supervision,
-retry settings, startup commands, and shutdown remain open.
+retry settings, startup commands and basic shutdown are implemented for spec 01 above;
+full scheduler/recovery supervision remains later work.
 
 The agreed /health does not prove maintenance progress. Maintenance presence or
 progress reporting is explicitly deferred as a more-time improvement; no implicit
 health change.
 Python 3.11+, relational persistence, queue/cache technology, and Docker Compose
-are assignment constraints. Dependency tooling is undecided.
+are assignment constraints. Locked uv tooling is selected in spec 00.
 
 ## Selected database and API stack
 
@@ -61,18 +111,19 @@ does not select a database schema. Use a PostgreSQL driver directly with SQL, wi
 an ORM, behind a persistence module interface shared by callers and behavioral tests.
 Hide driver/SQL details and preserve signatures plus transaction, ownership, result
 and error contracts when changing implementation. Atomic multi-write operations
-belong inside that module. Exact function signatures/test seams remain unapproved.
-Use latest stable compatible releases, verified and pinned during setup; no automatic
-upgrade policy or numeric pins selected. Particular driver, migration tooling, exact
-input-size limits and persistence/probe mechanics remain open; HTTP/model contracts are agreed below.
+belong inside that module. Spec 01 confirms the production Store interface and
+HTTP/persistence/transport seams. Spec 00 pins the compatible runtime, Psycopg and
+Yoyo tooling; no automatic upgrade policy. General body/string ceilings remain an
+accepted interim gap; diagnostic health probes belong to spec 06.
 See [decision and follow-ups](design-questions/07-database-and-api-stack.md).
 
 ## Queue technology selection requirements
 
 This checklist consolidates existing agreements. RabbitMQ is now selected with an
 explicit returned-priority exception; one local node, durable shared quorum queue
-and retained volume are agreed as starting topology. Client/configuration/protocol remain
-open. Evaluate the complete
+and retained volume are agreed as starting topology. Spec 00 selects client and
+configuration; spec 01 implements the protocol. Historical selection criteria
+below explain the complete
 transport solution (broker/storage, Python client, configuration, and any required
 selection logic), rather than requiring every behavior to be a native feature.
 The earlier comparison permitted multiple queues and non-native selection mechanisms
@@ -85,13 +136,13 @@ now-agreed single shared quorum-queue topology.
 | --- | --- | --- |
 | QT1 | Deliver job-ID execution prompts | Preserve the referenced job identity. Make submitted priority available to selection, through message metadata, queue placement, or another explicit mechanism. Full payloads/results need not live in the transport. |
 | QT2 | Prefer higher-priority available prompts | Higher application values mean more urgent. Apply strict submitted priority to ordinary fresh available prompts; RabbitMQ returned/redelivered ordering is an explicitly accepted exception and can select lower priority first. No frequency/delay bound. Normal outbox publication delay is accepted. No global ordering over unpublished DB jobs, preemption, or completion-order guarantee. Outbox separately selects outstanding candidates by descending priority. |
-| QT3 | Fit independent workers and controlled receiving | Workers receive work and claim directly in DB, without a central assignment manager. Support parallel worker processes with one active handler per process. P3 agreed: one receive/resolution only when idle and ready to claim/execute; no local waiting buffer or new receives while executing, DB-paused or draining. An unresolved delivery occupies the slot until resolved or reservation lost. Exact client/prefetch mechanism remains open. |
+| QT3 | Fit independent workers and controlled receiving | Workers receive work and claim directly in DB, without a central assignment manager. Support parallel worker processes with one active handler per process. P3 agreed: one receive/resolution only when idle and ready to claim/execute; no local waiting buffer or new receives while executing, DB-paused or draining. An unresolved delivery occupies the slot until resolved or reservation lost. Spec 01 uses idle-only basic.get without prefetch. |
 | QT4 | Allow explicit retirement of the received delivery | After confirmed DB claim, attempt acknowledgement before handler execution. Also retire individual deliveries classified as unneeded under the existing DB-state rules. Never require purging every prompt for a job ID. An equivalent transport operation is acceptable; native AMQP acknowledgements are not mandated. |
-| QT5 | Keep unresolved deliveries recoverable | During DB outage or unresolved claim/classification, pause new receives and do not acknowledge unresolved deliveries or execute without confirmed ownership. Agreed D5: use transport-managed restoration after a configurable period so unresolved deliveries become available for normal DB claim/classification; earlier restoration on detected disconnect is allowed. Prefer built-in recovery. Actual timeout mechanism/settings remain open; no exact recovery deadline or permission to reclaim PROCESSING is implied. Later RabbitMQ priority exception is recorded under QT2. |
-| QT6 | Provide an observable publication outcome | The publisher must distinguish confirmed acceptance from failure/uncertainty before marking outbox intent published. Retrying an uncertain publication must be safe through duplicate-tolerant DB claims. Product-specific confirmation and routing checks remain open. |
+| QT5 | Keep unresolved deliveries recoverable | During DB outage or unresolved claim/classification, pause new receives and do not acknowledge unresolved deliveries or execute without confirmed ownership. Agreed D5: use transport-managed restoration after a configurable period so unresolved deliveries become available for normal DB claim/classification; earlier restoration on detected disconnect is allowed. Prefer built-in recovery. Spec 01 uses bounded reconciliation followed by connection close for restoration; no exact recovery deadline or permission to reclaim PROCESSING is implied. Later RabbitMQ priority exception is recorded under QT2. |
+| QT6 | Provide an observable publication outcome | The publisher must distinguish confirmed acceptance from failure/uncertainty before marking outbox intent published. Retrying an uncertain publication must be safe through duplicate-tolerant DB claims. Spec 01 checks mandatory publication returns and Basic.Ack confirms. |
 | QT7 | Permit repeated prompts throughout a job's lifecycle | Duplicate publications are expected. Automatic/manual retry must be able to publish fresh prompts for the same logical job. Transport deduplication/retained IDs must not suppress those legitimate publications. |
 | QT8 | Preserve database authority | Delivery or transport locks never authorize execution. DB conditional claims, tokens, leases, attempt budget, cancellation and results remain authoritative. Transport retry/stall features must not independently change business state or charge attempts. |
-| QT9 | Fit Python 3.11+ and async worker supervision | A usable client/integration must allow receiving, publication, acknowledgement and bounded error handling without blocking the agreed async handler/heartbeat supervision. Exact client and async versus targeted offload mechanics remain open. |
+| QT9 | Fit Python 3.11+ and async worker supervision | A usable client/integration must allow receiving, publication, acknowledgement and bounded error handling without blocking the agreed async handler/heartbeat supervision. Spec 01 uses aio-pika/Psycopg async operations. |
 | QT10 | Fit the agreed local deployment | Runnable with the application roles through Docker Compose. API, workers and maintenance remain independent processes; no requirement for a managed cloud service or a highly available broker cluster has been agreed. |
 
 QT2 reflects the explicitly revised agreement: RabbitMQ selected with native
@@ -114,7 +165,7 @@ bounded retry/log-and-proceed policy applies under confirmed valid DB ownership.
 QT5 concerns unresolved deliveries; after confirmed claim and successful retirement,
 DB lease recovery supplies the subsequent crash-recovery path.
 
-### Evaluation items whose exact guarantees remain open
+### Historical evaluation criteria (selection resolved by specs 00/01)
 
 - **Durability and retention:** selected topology uses a durable RabbitMQ quorum
   queue with retained local storage. Preserve accepted queued prompts across ordinary
@@ -204,7 +255,7 @@ Use all-async supervision, heartbeat tasks, and handlers for the mock I/O worklo
 Operations must yield so execution does not block heartbeats; observe task failures
 and scope DB sessions separately for concurrent operations. Blocking integrations
 may later warrant targeted thread offload; CPU-heavy work may warrant processes.
-Exact runtime libraries remain open.
+Runtime libraries are locked in spec 00; spec 01 uses asyncio supervision.
 
 Agreed configurable defaults: 30-second job lease, job renewal every 10 seconds,
 worker-presence report every 10 seconds, presence stale at age >= 30 seconds, and
@@ -212,8 +263,8 @@ expired-job recovery scan every 5 seconds. Each successful renewal sets expiry t
 DB time plus 30 seconds, rather than adding to the old deadline. Presence staleness
 is observational; recovery checks job leases. These are initial tuning values, not
 measured guarantees. Expiry detection precedes retry backoff and delivery delays;
-a renewable lease is not a handler runtime limit. Exact DB timeouts and conservative
-local lease tracking remain open.
+a renewable lease is not a handler runtime limit. Spec 01 settles DB timeouts and
+conservative local tracking above; presence/recovery are not implemented yet.
 
 Job heartbeats renew the authoritative job lease conditionally. Separate process
 heartbeats maintain a lightweight workers registry in the relational database,
@@ -266,23 +317,23 @@ layout acceptance does not resolve those gaps or authorize implementation.
 
 | Data | Purpose and decision status |
 | --- | --- |
-| Identifier | jobs.id is a PostgreSQL UUID primary key, generated by the application before the submission transaction; referenced by attempts/outbox and queue messages. UUID variant open; identity does not establish business ordering or replace submission idempotency |
+| Identifier | jobs.id is a PostgreSQL UUID primary key, generated by the application before the submission transaction; referenced by attempts/outbox and queue messages. UUID4 selected in spec 01; identity does not establish business ordering or replace submission idempotency |
 | Type | jobs.type is non-null text with CHECK allowing email, webhook, report and batch; matching Pydantic validation; new types require migration and handler/validation changes |
 | Original requested schedule | jobs.requested_scheduled_at nullable TIMESTAMPTZ; immutable validated UTC input, NULL if omitted/null, including explicit past input for immediate jobs; separate from mutable available_at |
 | JSON payload | jobs.payload is non-null JSONB with job-type-specific Pydantic validation; satisfies assignment page 4 JSON payload requirement. Type-specific input shapes agreed in the API contract; additional DB shape checks remain open |
 | Status | jobs.status is non-null text with CHECK allowing scheduled, pending, processing, completed, failed and cancelled; matching application named values; no default, submission explicitly chooses pending/scheduled. Conditional transactions enforce transitions/ownership beyond value membership |
-| Priority | jobs.priority INTEGER NOT NULL DEFAULT 1 with CHECK 1–3; higher values are more urgent; non-preemptive next pickup, no interruption of claimed/running jobs. Publish outstanding candidates in descending priority without speeding up polling; priority-aware dequeue among available prompts is required. Normal publication delay is accepted, so no global ordering over unpublished DB work; transport mapping/receive mechanics remain open; equal-priority queue and outbox policies are agreed above |
+| Priority | jobs.priority INTEGER NOT NULL DEFAULT 1 with CHECK 1–3; higher values are more urgent; non-preemptive next pickup, no interruption of claimed/running jobs. Publish outstanding candidates in descending priority without speeding up polling; priority-aware dequeue among available prompts is required. Normal publication delay is accepted, so no global ordering over unpublished DB work; identity priority mapping and idle pull are implemented in specs 00/01; equal-priority queue and outbox policies are agreed above |
 | Attempts and max attempts | Store current-cycle attempts and max_attempts on each job, retaining the latter to meet the assignment job model. Snapshot the globally configured default (initially 3) into max_attempts at submission; config changes affect new jobs, existing jobs retain their budget. Claim/failure/recovery decisions use the persisted value. attempts INTEGER NOT NULL DEFAULT 0; max_attempts INTEGER NOT NULL with no DB default, explicitly supplied at submission; CHECK max_attempts > 0 and attempts BETWEEN 0 AND max_attempts. Manual retry preserves max_attempts and resets attempts to zero. Increment attempts on committed claim; default budget is three attempts per retry cycle; manual retry resets current-cycle attempts to zero |
 | retry_cycle | jobs.retry_cycle INTEGER NOT NULL DEFAULT 1 with CHECK >= 1. Starts at 1; each accepted manual retry increments it, preserving the same job identity and payload |
 | ownership_token | Nullable UUID, no default; present exactly while processing and cleared on exit. Fresh UUID per claim, also held in worker memory; authorizes only that claim's conditional writes |
 | lease_expires_at | Nullable TIMESTAMPTZ, no default; present exactly while processing and cleared on exit; extended by valid conditional heartbeats. Expiry alone does not clear either ownership field; recovery transitions expired processing jobs |
 | available_at | Non-null TIMESTAMPTZ; earliest execution eligibility for scheduled work and delayed retries |
-| Result | jobs.result is nullable JSONB; SQL NULL until successful output exists; saved atomically with COMPLETED and attempt finalization under ownership/lease checks; cleared on manual retry. Batch checkpoints stay separate. Type-specific result objects and public nullability agreed in API contract; additional state CHECKs/history snapshots open |
+| Result | jobs.result is nullable JSONB; SQL NULL until successful output exists; saved atomically with COMPLETED and attempt finalization under ownership/lease checks; cleared on manual retry. Batch checkpoints stay separate. Type-specific result objects and public nullability agreed in API contract; state/result checks are installed in spec 01; history snapshots remain deferred |
 | Error/outcome information | jobs.error is nullable JSONB, null or safe code/message as agreed in the API contract. Record expired-attempt outcomes; per-attempt history in job_attempts; clear error/result on manual retry. Historical error detail/retention remain open |
 | created_at, started_at, finished_at | TIMESTAMPTZ columns; created_at non-null, started_at/finished_at nullable. created_at is preserved; started_at is the first committed claim in the current cycle and survives automatic retries; finished_at records COMPLETED, exhausted FAILED, or CANCELLED for the current cycle; manual retry clears started_at/finished_at |
 | completed_item_count | Nullable INTEGER, initially 0 for batch, NULL for other types; batch-only durable completed-prefix checkpoint; conditional update after each successful item; preserved across automatic retries, reset on manual retry |
 | Progress | Batch only, derived from completed_item_count / total items; percent rounded to two decimals; non-batch progress null; empty batches rejected with 422 |
-| Submission idempotency key | Nullable unique TEXT idempotency_key, optional supplied key; required duplicate prevention and retention of at least 24 hours. Same key and matching submission returns existing job; same key with differing payload returns HTTP 409. No new job/intent or mutation in either case. Retain keys at least 24 hours. Full original-input comparison, normalization, validation-before-lookup, lifetime bindings and immutable original-input storage agreed; atomic insertion concurrency remains open |
+| Submission idempotency key | Nullable unique TEXT idempotency_key, optional supplied key; required duplicate prevention and retention of at least 24 hours. Same key and matching submission returns existing job; same key with differing payload returns HTTP 409. No new job/intent or mutation in either case. Retain keys at least 24 hours. Full original-input comparison, normalization, validation-before-lookup, lifetime bindings and immutable original-input storage agreed; unique-key INSERT/fresh SELECT arbitration is implemented in spec 01 |
 
 An ownership token identifies an attempt, not the job or worker process. A stable
 external-action idempotency key is a different concept; no provider integration
@@ -301,9 +352,9 @@ worker_id UUID NOT NULL; claimed_at TIMESTAMPTZ NOT NULL; outcome nullable TEXT
 with CHECK allowing completed, failed, lease_expired; outcome_recorded_at nullable
 TIMESTAMPTZ; error nullable JSONB. SQL NULL outcome means unresolved, not a fourth
 string value. UNIQUE(job_id, retry_cycle, attempt_number) is agreed. An attempt's
-failed outcome does not imply terminal job failure. Worker FK/retention, exact
-outcome/timestamp pairing constraint, history snapshots and API exposure
-remain open.
+failed outcome does not imply terminal job failure. Spec 01 installs the restrictive
+worker FK and outcome/timestamp pairing constraint, with no cleanup. History
+snapshots and historical API exposure remain later work.
 
 Historical tokens do not grant ownership: all worker finalization still checks the
 current job claim and unexpired lease. Stale workers cannot overwrite recovery's
@@ -319,8 +370,8 @@ created_at TIMESTAMPTZ NOT NULL; published_at nullable TIMESTAMPTZ. NULL publish
 means outstanding; set only after confirmed intended queue acceptance. Multiple
 publication intents can arise over a job's lifecycle, so job_id is not unique.
 Read priority from jobs rather than duplicate it. No publisher lease/retry metadata
-columns selected initially. Starting indexes are agreed below; exact concurrency/
-suppression and retention/deletion remain open.
+columns selected initially. Spec 01 uses one publisher; multiple publishers require
+future coordination. Starting indexes are installed; no retention/deletion policy.
 
 Immediate submission creates the job and intent together. Future scheduling stores
 waiting work in the job row; its outbox intent is created when the scheduler makes
@@ -347,8 +398,8 @@ period. Retain bindings for job lifetime; no cleanup/reuse initially (>=24h). Pr
 original inputs using immutable type/payload/priority and the accepted nullable
 requested_scheduled_at TIMESTAMPTZ column. Omitted/null => SQL NULL; explicit past
 inputs remain stored even for immediate jobs. Never rewrite on lifecycle changes.
-Atomic concurrent-insertion protocol remains open; mutable available_at cannot
-reconstruct original schedule. See the accepted API contract.
+Unique-key INSERT plus separate fresh SELECT is implemented in spec 01; mutable
+available_at cannot reconstruct original schedule. See the accepted API contract.
 Manual-retry 409 preconditions are separate and unchanged.
 See [latest S12 correction](design-questions/08-database-schema.md#s12-correction-retain-duplicate-versus-conflict-distinction).
 
@@ -358,11 +409,12 @@ Agreed columns: id UUID primary key (new per process start); started_at and
 last_seen_at TIMESTAMPTZ NOT NULL; mode TEXT NOT NULL with CHECK idle/busy/draining;
 current_job_id nullable UUID FK jobs.id. No mode default or online flag selected.
 Freshness is derived from last_seen_at; draining can still report a current job.
-Presence remains observational. Worker cleanup/attempt FK retention policy remains open.
+Presence remains observational. Spec 01 installs a restrictive attempt worker FK
+and retains identities/history without cleanup; live presence updates await spec 06.
 
 The four-table layouts are agreed; see [schema agreement](design-questions/08-database-schema.md#s11-agreement-four-table-layout-and-attempt-constraints).
-Explicit protocol, field-shape, cross-field constraint, index and retention gaps in
-that topic remain open; layout acceptance is not implementation authorization.
+Spec 01 authorizes and installs these layouts, six indexes and concrete constraints;
+later transition/checkpoint protocols and optional cleanup remain future work.
 
 ## Agreed starting indexes
 
@@ -388,7 +440,7 @@ See [S13 agreement](design-questions/08-database-schema.md#s13-agreement-startin
 
 | From | To | Responsible party and condition |
 | --- | --- | --- |
-| New immediate submission | PENDING | API saves job and outbox intent together; submission idempotency protocol open |
+| New immediate submission | PENDING | API saves job/outbox together; spec 01 implements unique-key INSERT arbitration |
 | New future submission | SCHEDULED | API persists future available_at; schedule is aware timestamp, future at submission DB time |
 | SCHEDULED | PENDING | Scheduler checks due time and atomically creates outbox intent with status change |
 | PENDING | PROCESSING | Worker atomically checks PENDING and remaining budget; no available_at recheck, increments attempts, sets fresh token and lease |
@@ -403,7 +455,8 @@ A retry's available_at is measured from the persisted failure/recovery transitio
 using exponential backoff: configurable 30-second base, multiplier 2, yielding
 30 seconds after attempt 1 and 60 seconds after attempt 2. No jitter initially;
 adding jitter is deferred. Fixed delays can synchronize retries after shared failures.
-Concrete database clock semantics remain open. A due
+Spec 01 uses post-lock clock_timestamp() for implemented lifecycle mutations;
+later transitions must follow that rule. A due
 time is an earliest eligibility time, not an execution guarantee. Workers do not
 hold work while sleeping through retry delays.
 
@@ -415,7 +468,7 @@ messages cannot bypass the current lifecycle or attempt budget. Incorrectly sett
 PENDING early is a transition bug; there is no second worker-side time guard.
 A later backward clock adjustment does not undo established readiness.
 State-based delivery dispositions are agreed under atomic operations below; concrete
-DB classification and transport mechanics remain open.
+Spec 01 implements locked authoritative classification and bounded pull/ack/close.
 
 ### Manual-retry request contract
 
@@ -469,7 +522,8 @@ job_attempts.outcome_recorded_at records each attempt's success, handler failure
 or lease-expiration recovery, atomically with its finalization and matching job
 transition. Cancellation creates no execution attempt; previous attempts remain
 unchanged. Recovery recording time does not establish when an old process stopped.
-Concrete database clock semantics remain open.
+Spec 01 uses post-lock clock_timestamp() for implemented lifecycle mutations;
+later transitions must follow that rule.
 
 ## Atomic operations and ownership
 
@@ -501,9 +555,9 @@ mechanism handles expired leases; message consumers do not recover or directly t
 over expired claims. This separates responsibilities without requiring separate
 service deployment. Uncertain own-claim commits still follow Q4 before execution.
 A zero-row claim result
-alone or a database error is insufficient classification. Exact classification
-queries/transaction semantics and concrete queue acknowledgement/retry mechanics
-remain open; state-based dispositions follow below.
+alone or a database error is insufficient classification. Spec 01 uses the locked
+authoritative state for classification and bounded acknowledgements; the selected
+client cannot safely retry ambiguous ack writes. State-based dispositions follow.
 
 A delivery reliably confirmed as SCHEDULED is acknowledged without execution or
 attempt consumption, including when its due time has passed but scheduling has
@@ -525,7 +579,7 @@ If a successful authoritative database lookup reliably confirms the job is absen
 log a diagnostic with the job ID and acknowledge only the received delivery. Do not
 execute, create a placeholder, or consume an attempt. A DB error, cached negative,
 lagging replica, or unsuitable old snapshot does not establish absence; exact
-lookup/transaction mechanics remain open. Optional DLQ behavior is deferred.
+lookup uses READ COMMITTED and the job-row lock in spec 01. Optional DLQ is deferred.
 
 Execution begins only after a successful claim commit. A separate read/check followed
 by an unconditional write does not establish ownership safety. Database errors or
@@ -539,9 +593,9 @@ permits a fresh normal atomic claim with a fresh token, not execution based on a
 read. A repeated conditional claim is safe; rejection alone does not identify the
 owner. Never forcibly reclaim PROCESSING or count an existing claim twice.
 Unresolved DB errors permit neither execution nor acknowledgement; other confirmed
-states use existing disposition rules. Exact locking/verification, serialization
-with a still-in-flight transaction, reconciliation bounds, and queue reservation
-mechanics remain open. Verification does not replace conditional writes.
+states use existing disposition rules. Spec 01 implements fresh-connection job-row
+locking to serialize with in-flight writes, bounded reconciliation and close-based
+restoration. Verification does not replace conditional writes.
 
 ### Baseline database outage behavior
 
@@ -555,7 +609,8 @@ The API returns a friendly 503 Service Unavailable when submission persistence
 cannot be confirmed; it does not intentionally accept or enqueue unpersisted jobs.
 An uncertain commit may already have saved the job/outbox: do not promise no job
 was created, and clients retry using the same submission idempotency key. Exact
-interval values, queue mechanics, and uncertain-write protocols remain open.
+interval values, queue mechanics and uncertain-write protocols are settled above
+for spec 01.
 The 503 envelope and possible-commit/same-key guidance are agreed in the API contract.
 
 ### Running attempts during database outages
@@ -565,7 +620,7 @@ operations fail. Retry connectivity at a configurable fixed interval, with bound
 DB operation timeouts. Bound the current attempt's waiting by the earlier of its
 configured maximum outage wait or loss of safely established lease validity.
 Configuration cannot extend ownership. Initially configure through environment
-settings; names, numeric values, and conservative local lease tracking remain open.
+settings, using the spec 01 names/defaults and conservative local budget above.
 
 Resume only after conditional confirmation of valid ownership/lease; connection
 success alone is insufficient. Completed local results use the same bounds and
@@ -619,15 +674,17 @@ following confirmed queue acceptance and outbox completion. Such loss can leave 
 job PENDING indefinitely. Automatic repair is explicitly out of current scope;
 its design is preserved in the [delivery-loss backlog](nice-to-have/pending-delivery-repair.md).
 
-Before implementation, resolve these contracts in their linked records:
+Remaining contracts and resolved protocol references:
 
-- [Q1: unclaimable messages](open-design-questions.md#q1-what-happens-to-a-queue-message-when-its-job-cannot-be-claimed): state-based dispositions and bounded ack-failure behavior agreed; concrete classification, acknowledgement and redelivery mechanics open.
+- [Q1: unclaimable messages](open-design-questions.md#q1-what-happens-to-a-queue-message-when-its-job-cannot-be-claimed): state dispositions and concrete spec 01 classification/ack/redelivery mechanics resolved above.
 - [Q2: scheduling mechanics](open-design-questions.md#q2-should-delayed-retries-and-initially-scheduled-jobs-share-one-scheduling-path): shared path and maintenance placement agreed; polling and concurrency mechanics open.
-- [Q4: uncertain claim commit](open-design-questions.md#q4-what-should-a-worker-do-if-it-cannot-tell-whether-its-claim-committed): ownership verification before execution agreed; concrete verification/retry and delivery mechanics open.
+- [Q4: uncertain claim commit](open-design-questions.md#q4-what-should-a-worker-do-if-it-cannot-tell-whether-its-claim-committed): serialized token/lease verification, bounded retries and delivery mechanics implemented in spec 01.
 - [Retry topic](design-questions/03-retry-policy.md): database clock semantics, history retention/presentation and remaining constraints open; attempt layout and current Job/manual-retry responses/error shape agreed; jitter deferred.
 - [Batch topic](design-questions/04-batch-processing.md): input/result and progress contracts agreed in API contract; size limits, history snapshots and future external key scope remain open.
-- [Recovery topic](design-questions/02-worker-crash-recovery.md): lease/heartbeat defaults and maintenance placement agreed; bounded DB/local lease tracking, shutdown and future real external-effect details open.
-- [Assignment plan](assignment-plan.md): versions/driver/migrations, concrete queue and idempotency concurrency protocols, remaining scope clarification and behavioral test seams; technology selections, priority policy and cancellation behavior agreed.
+- [Recovery topic](design-questions/02-worker-crash-recovery.md): lease/heartbeat defaults and maintenance placement agreed; bounded DB/local tracking and basic shutdown implemented in spec 01; recovery
+  and future real external-effect details remain later work.
+- [Assignment plan](assignment-plan.md): specs 00/01 settle tooling, queue/idempotency
+  protocols and their seams; later-milestone scope/protocols remain planning.
 
 ## Priority fairness scope
 
@@ -653,7 +710,7 @@ Nice to Have features wait until mandatory requirements are complete and time
 allows. [DLQ for poison messages](nice-to-have/dlq.md) records candidate cases and
 future design work; it is not part of the implemented or agreed delivery protocol.
 Baseline confirmed-missing-job handling is diagnostic logging plus acknowledgement;
-other unresolved delivery cases remain under Q1.
+Q1 concrete baseline delivery mechanics are resolved in spec 01.
 
 ## Agreed public API contract
 
@@ -692,9 +749,9 @@ HTTP 422 validation_error includes field issues, 404 missing, 409 conflicts, 503
 unavailable/unconfirmed persistence (same-key guidance/possible commit), safe500.
 Diagnostic health503 uses health JSON instead. Durable submission can succeed with
 broker unavailable. Health fields/nulls/count semantics follow linked contract and
-existing bounded-check policy. Open: numeric input limits, atomic comparison concurrency,
-SQL concurrency/clock semantics, query/index plans and probe mechanics; no implementation
-or new physical schema/index is authorized by this design acceptance.
+existing bounded-check policy. General body/string limits are an accepted interim
+gap. Spec 01 implements atomic comparison/SQL clock protocols and physical schema/
+indexes; diagnostic query/probe mechanics and later routes remain future work.
 
 ## Input validation refinement
 
@@ -713,5 +770,5 @@ Setup-only version/client/tooling unknowns above are superseded by
 RabbitMQ 4.4.1, Psycopg 3.3.9, aio-pika 10.2.3, FastAPI/Pydantic, uv and Yoyo.
 Use native priority 1–3 unchanged; quorum queue, disabled delivery limit,
 reject-publish overflow, no TTL/length cap, persistent mandatory confirmed
-publication. Application protocols and persistence interfaces remain open.
+publication. Spec 01 now implements the application protocols and persistence interface.
 Only disposable environment probes are implemented by spec 00.

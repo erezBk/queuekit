@@ -1,0 +1,190 @@
+"""Fresh, owned Compose project: real tests, startup, outage demo and automatic cleanup.
+
+Run with the host Python (stdlib only). Never attaches to ordinary development
+storage. The image contains a source snapshot; no bind mounts are used.
+"""
+
+import json
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    token = uuid4().hex[:12]
+    project = f"queuekit-spec01-{token}"
+    env = dict(
+        os.environ,
+        QUEUEKIT_IMAGE=f"queuekit-check:{token}",
+        QUEUEKIT_PORT="0",
+        QUEUEKIT_QUEUE=f"queuekit.check.{token}",
+    )
+    command = ["docker", "compose", "-p", project, "-f", str(ROOT / "docker-compose.yml")]
+
+    def compose(*args, capture=False, timeout=180):
+        result = subprocess.run(
+            command + list(args),
+            cwd=ROOT,
+            env=env,
+            check=True,
+            timeout=timeout,
+            text=True,
+            stdout=subprocess.PIPE if capture else None,
+        )
+        return result.stdout.strip() if capture else None
+
+    base = None
+
+    def http(path, body=None, key=None):
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Idempotency-Key"] = key
+        req = Request(
+            base + path,
+            headers=headers,
+            data=json.dumps(body).encode() if body is not None else None,
+        )
+        try:
+            response = urlopen(req, timeout=8)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            return response.status, json.load(response), response.headers
+
+    def wait_complete(job_id):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            status, job, _ = http(f"/jobs/{job_id}")
+            if status == 200 and job["status"] == "completed":
+                assert (job["attempts"], job["retry_cycle"], job["max_attempts"]) == (1, 1, 3)
+                assert job["result"]["message_id"].startswith("mock-email-")
+                assert job["started_at"] and job["finished_at"]
+                assert job["error"] is None and job["progress"] is None
+                return job
+            time.sleep(0.2)
+        raise AssertionError(f"Job did not complete within 60s: {job_id}")
+
+    try:
+        compose("build", "app", timeout=300)
+        compose("config", "--quiet")
+        compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres", "rabbitmq")
+        for _ in range(2):
+            compose("run", "--rm", "--no-deps", "-T", "app", "python", "-m", "queuekit.migrate")
+        compose(
+            "exec",
+            "-T",
+            "postgres",
+            "sh",
+            "-c",
+            'createdb -U "$POSTGRES_USER" queuekit_spec01_tests',
+        )
+        compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            "-e",
+            "PGDATABASE=queuekit_spec01_tests",
+            "app",
+            "python",
+            "-m",
+            "queuekit.migrate",
+        )
+        compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            "-e",
+            "PGDATABASE=queuekit_spec01_tests",
+            "app",
+            "python",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            timeout=240,
+        )
+        compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "check", ".")
+        compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "format", "--check", ".")
+        compose("up", "-d", "--wait", "--wait-timeout", "180", "api", "worker", "maintenance")
+        base = "http://" + compose("port", "api", "8000", capture=True)
+        until = time.monotonic() + 15
+        while True:
+            try:
+                assert http("/health/live")[:2] == (200, {"status": "alive"})
+                break
+            except (URLError, OSError):
+                if time.monotonic() >= until:
+                    raise
+                time.sleep(0.1)
+        body = {
+            "type": "email",
+            "payload": {"to": "user@example.com", "subject": "Hello", "body": "Welcome"},
+        }
+        status, job, headers = http("/jobs", body, "spec01-demo")
+        assert status == 201 and headers["Location"] == f"/jobs/{job['id']}"
+        completed = wait_complete(job["id"])
+        assert http("/jobs", body, "spec01-demo")[:2] == (200, completed)
+        changed = dict(body, payload=dict(body["payload"], subject="Different"))
+        assert http("/jobs", changed, "spec01-demo")[0] == 409
+        print(
+            "PASS composed startup, migration replay, completion, key replay/conflict", flush=True
+        )
+
+        compose("stop", "-t", "10", "rabbitmq")
+        status, waiting, _ = http("/jobs", body, "spec01-broker-outage")
+        assert status == 201 and waiting["status"] == "pending"
+        assert http("/health/live")[0] == 200
+        time.sleep(1.2)
+        assert http(f"/jobs/{waiting['id']}")[1]["status"] == "pending"
+        compose("up", "-d", "--wait", "--wait-timeout", "180", "rabbitmq")
+        wait_complete(waiting["id"])
+        print("PASS broker-independent submission and retained-intent completion", flush=True)
+
+        compose("stop", "-t", "10", "postgres", "rabbitmq")
+        assert http("/health/live")[:2] == (200, {"status": "alive"})
+        status, response, _ = http("/jobs", body, "spec01-db-outage")
+        assert status == 503 and "may have committed" in response["error"]["message"]
+        assert http(f"/jobs/{job['id']}")[0] == 503
+        print("PASS dependency-free liveness and safe persistence failure", flush=True)
+        compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres", "rabbitmq")
+        compose("stop", "-t", "20", "worker", "maintenance", "api")
+        with tempfile.TemporaryDirectory(prefix="queuekit-migration-gate-") as temporary:
+            override = Path(temporary, "failure.yml")
+            override.write_text(
+                "services:\n  migrate:\n    command: [python, -c, 'raise SystemExit(7)']\n"
+            )
+            try:
+                compose("-f", str(override), "up", "-d", "--wait", "--wait-timeout", "30", "api")
+            except subprocess.CalledProcessError:
+                assert compose("ps", "--status", "running", "-q", "api", capture=True) == ""
+            else:
+                raise AssertionError("A failed migration allowed API startup")
+        print("PASS migration failure prevents application startup", flush=True)
+        print(f"PASS spec 01 isolated verification ({project})", flush=True)
+    except BaseException:
+        subprocess.run(command + ["ps", "-a"], cwd=ROOT, env=env, timeout=20)
+        subprocess.run(command + ["logs", "--tail=60"], cwd=ROOT, env=env, timeout=20)
+        raise
+    finally:
+        # The random project/image were created by this invocation, never user storage.
+        compose("down", "-v", "--remove-orphans", timeout=60)
+        subprocess.run(
+            ["docker", "image", "rm", env["QUEUEKIT_IMAGE"]],
+            check=False,
+            timeout=30,
+            stdout=subprocess.DEVNULL,
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,18 +1,50 @@
-# Tests
+# Behavioral verification
 
-No tests are implemented yet. Agree on behavioral seams before writing tests.
+Spec 01's public HTTP, production persistence and production transport seams were
+accepted on 2026-12-03. Run all checks on fresh owned resources:
 
-The assignment requires at least six meaningful tests covering:
+```sh
+python3 scripts/check-spec01.py
+```
 
-- Job submission and retrieval.
-- Job completion flow.
-- Job failure and retry.
-- Cancellation.
-- Idempotency.
-- Priority ordering.
+Host dependencies: Python 3.11+ and Docker/Compose. The command builds the locked
+non-root image, applies migrations twice, runs pytest against real PostgreSQL and
+RabbitMQ, checks Ruff, and starts the actual Compose API/worker/maintenance roles.
+It demonstrates broker stop/reconnect, DB outage/liveness and migration-failure
+gating, then deletes only that random project's volumes and image. It uses a
+separate test database from the demonstration; ordinary development storage is
+never a cleanup target. No internal mocks or in-memory dependencies are used.
 
-Additional failure and concurrency coverage will follow the agreed architecture.
+| Checks | Seam and evidence | Principal gaps |
+| --- | --- | --- |
+| Submission/retrieval/validation | Separate real API process over HTTP; full Job, defaults, nullable fields, invalid JSON/fields/types/key/UUID, original schedule normalization and temporary scope | No load/body-size or frontend claims |
+| Idempotency | HTTP and real DB concurrent same/mixed-key requests, keyless independence, completed replay and conflict | No key cleanup/reuse policy |
+| Atomic persistence | Production Store operations; job/intent rollback, one claim/attempt under contention, rejected/rolled-back claims, ordered full outbox candidates before limit | No later retry/scheduler mutation coverage |
+| Ownership | Wrong/expired token renewal/completion rejection; post-lock DB wall-clock sampling; nonpending/missing classification; pending ignores mutable available_at | No expired-lease recovery implementation |
+| Commit ambiguity | Real wire proxy forwards COMMIT then drops caller connection, while deferred trigger blocks original server transaction; fresh Store reconciliation waits, recognizes outcome and does not duplicate job/attempt/result | Does not model all OS/network partition modes or prove exactly-once external effects |
+| Completion | Separate API, worker, publisher processes with real DB/broker and normal 1–3s mock action | Email only |
+| Transport | Production Broker with real quorum queue; mandatory return is not positive confirmation; unresolved delivery survives close and is redelivered | No broker HA or exhaustive nack/timeout fault matrix |
+| Interruption | Real worker subprocess; next prompt remains broker-selectable; short lease renews during drain; short drain and blocked renewal leave processing without false success | Broader outage/recovery scenarios belong to spec 04 |
+| Deployment/outages | Fresh image without mounts; safe repeat migration; all three Compose roles; broker-independent submission/reconnect; both dependencies stopped while liveness works; failed migration blocks API startup | No full diagnostic health, worker presence or performance claims |
 
-Spec 00 infrastructure probes live in `scripts/`, outside application tests.
-Run `sh scripts/check-environment.sh`; see README for restart/isolation details.
-They verify real client/service compatibility and persistence, not lifecycle behavior.
+Fault setup uses raw DB/broker operations solely to establish timing, constraints,
+state or connection faults. Assertions read the chosen production interfaces; HTTP
+checks do not inspect hidden SQL fields. Store.inspect is the persistence diagnostic
+contract for durable attempts/intents and is not exposed as an HTTP endpoint.
+The production operation interface/defaults are documented in spec 01.
+
+Tests create permanent job/worker history within disposable storage and temporary
+queues. They must not run against valuable application data. For an already
+migrated disposable project, use:
+
+```sh
+docker compose -p DISPOSABLE_PROJECT run --rm --no-deps -T app \
+  python -m pytest -q -p no:cacheprovider
+```
+
+The six required assignment test areas remain: submission/retrieval, completion,
+failure/retry, cancellation, idempotency and priority. Spec 01 covers the first,
+second and fifth, with safety checks; specs 02/03 add the remaining areas. Ordering
+of outbox candidates here does not close the full spec 03 priority demonstration.
+Spec 00 probes in scripts/ verify environment compatibility/restart persistence,
+not application lifecycle behavior. No CI platform was introduced.

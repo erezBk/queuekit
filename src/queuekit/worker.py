@@ -1,1 +1,203 @@
-"""Worker process placeholder. Job execution and claiming are still to be designed."""
+"""One idle-gated delivery and one leased mock email at a time per worker process."""
+
+import asyncio
+import logging
+import random
+import time
+from uuid import UUID, uuid4
+
+from queuekit.broker import Broker
+from queuekit.persistence import Store
+from queuekit.runtime import pause, run_role
+
+log = logging.getLogger(__name__)
+
+
+class OwnershipLost(Exception):
+    pass
+
+
+class Worker:
+    def __init__(self, settings, stop):
+        self.settings, self.stop = settings, stop
+        self.store = Store(settings)
+        self.id = uuid4()
+        self.deadline = 0
+        self.ready = asyncio.Event()
+
+    def establish(self, started, ttl):
+        self.deadline = started + min(ttl, self.settings.lease_seconds) - self.settings.lease_margin
+        if time.monotonic() >= self.deadline:
+            raise OwnershipLost
+
+    async def bounded(self, operation):
+        async with asyncio.timeout_at(self.deadline):
+            return await operation
+
+    async def resolve(self, job_id, token, until):
+        while True:
+            try:
+                started = time.monotonic()
+                async with asyncio.timeout_at(until):
+                    claim = await self.store.reconcile_claim(job_id, token)
+                if claim.kind == "owned":
+                    self.establish(started, claim.ttl)
+                return claim
+            except OwnershipLost:
+                raise
+            except Exception:
+                if time.monotonic() + self.settings.retry_interval >= until:
+                    raise
+                await asyncio.sleep(self.settings.retry_interval)
+
+    async def heartbeat(self, job_id, token):
+        while True:
+            await self.bounded(asyncio.sleep(self.settings.heartbeat_seconds))
+            until = min(self.deadline, time.monotonic() + self.settings.outage_wait)
+            while True:
+                try:
+                    started = time.monotonic()
+                    async with asyncio.timeout_at(until):
+                        ttl = await self.store.renew(job_id, token)
+                    if ttl is None:
+                        raise OwnershipLost
+                    self.establish(started, ttl)
+                    self.ready.set()
+                    break
+                except OwnershipLost:
+                    raise
+                except Exception:
+                    self.ready.clear()
+                    if time.monotonic() + self.settings.retry_interval >= until:
+                        raise OwnershipLost from None
+                    await asyncio.sleep(self.settings.retry_interval)
+
+    async def watch_lease(self):
+        # Driver cancellation can itself require cleanup. This independent task
+        # stops local progression at the lease budget even while DB cleanup waits.
+        while True:
+            await asyncio.sleep(max(0, self.deadline - time.monotonic()))
+            if time.monotonic() >= self.deadline:
+                raise OwnershipLost
+
+    async def email(self):
+        await asyncio.sleep(
+            random.uniform(self.settings.email_delay_min, self.settings.email_delay_max)
+        )
+        await self.ready.wait()
+        return {"message_id": f"mock-email-{uuid4()}"}
+
+    async def finalize(self, job_id, token, result):
+        until = min(self.deadline, time.monotonic() + self.settings.outage_wait)
+        while True:
+            try:
+                await self.bounded(self.ready.wait())
+                async with asyncio.timeout_at(min(until, self.deadline)):
+                    if await self.store.complete(job_id, token, result):
+                        return True
+                    return False
+            except Exception:
+                # Preserve the local result; never rerun the action to resolve a COMMIT.
+                try:
+                    async with asyncio.timeout_at(min(until, self.deadline)):
+                        state = await self.store.reconcile_completion(job_id, token)
+                    if state == "completed":
+                        return True
+                    if state == "lost":
+                        return False
+                except Exception:
+                    pass
+                if time.monotonic() + self.settings.retry_interval >= min(until, self.deadline):
+                    return False
+                await asyncio.sleep(self.settings.retry_interval)
+
+    async def execute(self, job_id, token):
+        self.ready.set()
+        heartbeat = asyncio.create_task(self.heartbeat(job_id, token))
+        action = asyncio.create_task(self.email())
+        watchdog = asyncio.create_task(self.watch_lease())
+        finalization = None
+        try:
+            done, _ = await asyncio.wait(
+                (action, heartbeat, watchdog), return_when=asyncio.FIRST_COMPLETED
+            )
+            if heartbeat in done or watchdog in done or time.monotonic() >= self.deadline:
+                raise OwnershipLost
+            result = await action
+            finalization = asyncio.create_task(self.finalize(job_id, token, result))
+            done, _ = await asyncio.wait(
+                (finalization, heartbeat, watchdog), return_when=asyncio.FIRST_COMPLETED
+            )
+            if heartbeat in done or watchdog in done:
+                raise OwnershipLost
+            if await finalization:
+                log.info("completed worker_id=%s job_id=%s token=%s", self.id, job_id, token)
+            else:
+                log.warning("completion_not_confirmed worker_id=%s job_id=%s", self.id, job_id)
+        finally:
+            tasks = [heartbeat, action, watchdog] + ([finalization] if finalization else [])
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def delivery(self, broker, message):
+        try:
+            job_id = UUID(message.body.decode("ascii"))
+        except ValueError, UnicodeError:
+            log.warning("invalid_prompt delivery_tag=%s", message.delivery_tag)
+            await broker.acknowledge(message)
+            return
+        until = time.monotonic() + self.settings.outage_wait
+        while True:
+            token = uuid4()
+            started = time.monotonic()
+            try:
+                async with asyncio.timeout_at(until):
+                    claim = await self.store.claim(job_id, self.id, token)
+                if claim.kind == "owned":
+                    self.establish(started, claim.ttl)
+            except OwnershipLost:
+                raise
+            except Exception:
+                claim = await self.resolve(job_id, token, until)
+            if claim.kind != "pending":
+                break
+            if claim.job.attempts >= claim.job.max_attempts:
+                raise RuntimeError("Pending job has exhausted stored budget")
+            if time.monotonic() >= until:
+                raise TimeoutError("Claim reconciliation bound reached")
+            # Only a serialized, confirmed pending state permits a fresh token/claim.
+        if claim.kind == "owned":
+            await self.bounded(broker.acknowledge(message))
+            if time.monotonic() >= self.deadline:
+                raise OwnershipLost
+            log.info("claimed worker_id=%s job_id=%s token=%s", self.id, job_id, token)
+            await self.execute(job_id, token)
+        else:
+            log.info("duplicate_disposition job_id=%s state=%s", job_id, claim.kind)
+            await broker.acknowledge(message)
+
+    async def run(self):
+        while not self.stop.is_set():
+            try:
+                await self.store.register_worker(self.id)
+                async with Broker(self.settings) as broker:
+                    while not self.stop.is_set() and not broker.connection.is_closed:
+                        # Probe DB before each receive. An observed DB outage pauses receives.
+                        await self.store.register_worker(self.id)
+                        message = await broker.receive()
+                        if message is None:
+                            await pause(self.stop, self.settings.retry_interval)
+                        elif not self.stop.is_set():
+                            await self.delivery(broker, message)
+            except Exception as exc:
+                log.warning("worker_pause worker_id=%s error=%s", self.id, type(exc).__name__)
+                await pause(self.stop, self.settings.retry_interval)
+
+
+async def work(settings, stop):
+    await Worker(settings, stop).run()
+
+
+if __name__ == "__main__":
+    run_role(work)

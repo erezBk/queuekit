@@ -716,3 +716,13 @@ concurrent-key arbitration; no application mutex or distributed lock. Compare ma
 existing work. Standard technique, not a bespoke coordination mechanism. User has
 not yet explicitly accepted the protocol; column acceptance stands. No implementation.
 Sources rechecked: PostgreSQL transaction-iso.html and index-unique-checks.html.
+
+
+## Spec 01 protocol acceptance and implementation (2026-12-03)
+
+User accepted D1–D9 and the proposed real HTTP/persistence/transport seams and
+requested implementation, superseding historical unaccepted-protocol statements
+for this milestone. The S12 READ COMMITTED unique-key INSERT / separate fresh SELECT protocol is accepted and implemented. UUID4, restrictive FKs including worker history, ownership/terminal/result/outcome-pair checks and six accepted indexes are installed. JSONB equality preserves boolean/number distinction. No cleanup/cascades or extra retention policy. All claim/renew/complete/reconciliation clock samples follow the job-row lock.
+See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
+Later feature implementation remains outside this acceptance.

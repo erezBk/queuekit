@@ -5,3 +5,7 @@
 !src/**
 !scripts/
 !scripts/**
+!migrations/
+!migrations/**
+!tests/
+!tests/**

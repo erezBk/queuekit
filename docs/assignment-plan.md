@@ -2,11 +2,11 @@
 
 ## Resume here
 
-- **Phase:** spec 00 environment readiness implemented and verified; application behavior remains unimplemented.
-- **Latest completed work:** pinned dependency lock and shared app image, Compose dependencies, disposable SQL/migration and quorum-broker smoke probes. Final development check passed twice; isolated source/fresh-volume check passed. See [spec 00 evidence](specs/00-environment-readiness.md) and [tooling choices](specs/00-tooling.md).
-- **Current input:** [roadmap](specs/README.md), [system design](system-design.md), [API contract](design-questions/09-api-contract.md), and [open contracts](open-design-questions.md).
-- **Awaiting input:** [spec 01 draft](specs/01-submit-and-complete.md) is prepared, not implemented or accepted. First review question: D1, temporarily support only immediate email submissions and explicitly reject future schedules/other types; exact temporary error status/code and validation order await agreement. D2–D9 protocol proposals and public behavioral test seams also remain unconfirmed; the earlier S12 SQL proposal is not accepted.
-- **Next planned work:** review spec 01 one question at a time, starting with D1 temporary supported scope, then its required SQL/publication/claim/shutdown decisions and behavioral test seams before affected implementation. No application implementation requested; do not draft later detailed specs now.
+- **Phase:** specs 00 and 01 implemented and verified; later application milestones remain planning.
+- **Latest completed work:** immediate email API through durable submission/idempotency, outbox publisher and leased worker completion; migrations, uncertainty reconciliation and bounded drain. Final reviewed fresh suite: 33 passing tests (34.78s); repeated fresh composed demonstrations passed. See [spec 01 evidence](specs/01-submit-and-complete.md#completion-evidence-and-limitations).
+- **Authorization:** user accepted all spec 01 recommendations and proposed verification seams on 2026-12-03 and understands incremental limitations.
+- **Awaiting input:** [spec 02 draft](specs/02-schedule-fail-and-retry.md) is prepared; its D1–D6 recommendations and new verification controls are unaccepted. First discussion: D1, a configurable 1s scheduler poll with 20-row locked batches and atomic due promotion/outbox insertion. No spec 02 application implementation is authorized.
+- **Next planned work:** review spec 02 recommendations one question at a time, starting with D1, then confirm affected test seams/controls before implementation. The scheduler/retry milestone is agreed; its new concrete proposals are not.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; application protocol details remain open.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
@@ -16,9 +16,9 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The user reports a two-day time budget. Scaffolding is complete. Core design agreements are recorded; coherence review and
-remaining contracts are being addressed one at a time;
-implementation and exact test seams remain unconfirmed; high-level verification scope is agreed. Database authority, transactional
+The original two-day budget is historical. Specs 00/01 are implemented with accepted
+HTTP/persistence/transport seams and real-service evidence. Later-milestone protocols
+and exact additional test controls still need their own specs. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 

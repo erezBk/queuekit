@@ -800,3 +800,13 @@ reject-publish overflow and persistent mandatory confirmed publication. See
 [tooling record](../specs/00-tooling.md) for reasons and smoke evidence. Retained
 single-node volume and accepted returned-message exception stand. Application
 receive/claim/reconnection and unresolved-delivery timeouts remain later work.
+
+
+## Spec 01 protocol acceptance and implementation (2026-12-03)
+
+User accepted D1–D9 and the proposed real HTTP/persistence/transport seams and
+requested implementation, superseding historical unaccepted-protocol statements
+for this milestone. aio-pika uses non-robust connections, an idle-only basic.get and no prefetched waiting buffer. Persistent mandatory positive confirms precede marking. An ambiguous ack is not safely replayable with this client; close recovers unresolved tags. One publisher selects up to 20 intents with bounded send/backoff.
+See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
+Later feature implementation remains outside this acceptance.

@@ -1,8 +1,9 @@
 # Implementation spec roadmap
 
 Status: six behavioral milestones accepted, with an environment-readiness milestone
-added first at the user’s request. Detailed specs and test seams remain to be settled.
-Spec 00 is implemented and verified; see its evidence. Application milestones remain planning.
+added first at the user’s request. Specs 00 and 01 are implemented; see their
+evidence. Spec 01 recommendations and behavioral seams were accepted on 2026-12-03.
+Spec 02 is drafted with recommendations/test controls awaiting review; later milestones remain planning.
 
 ## Purpose and authority
 
@@ -22,7 +23,7 @@ split a milestone further only if concrete implementation needs justify it.
 | --- | --- | --- | --- |
 | [00 — Environment readiness](00-environment-readiness.md) | Reproduce the development environment and verify real database/broker connectivity from the application container | Dependency lock, pinned images, Dockerfile/Compose, configuration, service readiness, direct SQL and broker round-trip smoke checks, recorded commands/evidence | Compatible runtime/server/client pins, driver/tooling, migration runner, essential broker configuration and priority mapping |
 | [01 — Submit and complete a job](01-submit-and-complete.md) | Start the real services, submit an immediate mock email job, retrieve its successful result | Application schema migrations, API/worker/maintenance entry points, submission/retrieval, agreed validation and idempotency, atomic job/outbox write, confirmed publication, conditional claim and attempt row, lease renewal, acknowledgement, conditional completion, dependency-free liveness | DB time/locking and submission arbitration, application publish/receive protocol and bounded queue operations, uncertain submission/claim handling, basic worker shutdown policy |
-| 02 — Schedule, fail, and retry | A future job waits until eligible; a controlled webhook failure retries with backoff, exhausts its budget, and can receive one guarded manual retry cycle | Shared scheduler path, webhook mock, attempt finalization, automatic retry/error summaries, exhaustion, manual retry/reset and expected-cycle conflict handling | Scheduler polling/selection and transactional protocol, deterministic failure/time controls |
+| [02 — Schedule, fail, and retry](02-schedule-fail-and-retry.md) | A future job waits until eligible; a controlled webhook failure retries with backoff, exhausts its budget, and can receive one guarded manual retry cycle | Shared scheduler path, webhook mock, attempt finalization, automatic retry/error summaries, exhaustion, manual retry/reset and expected-cycle conflict handling | Scheduler polling/selection and transactional protocol, deterministic failure/time controls |
 | 03 — Inspect and control queued work | List/filter jobs, cancel waiting jobs, and demonstrate priority selection over a controlled backlog | Listing/pagination, cancellation and claim races, scheduled cancellation, outbox ordering and available-queue priority verification | Remaining request limits, list queries, controlled priority-test setup respecting the returned-message exception |
 | 04 — Recover safely from failures | Kill an active worker and observe recovery; restore dependencies and observe safe continuation without stale writes | Expired-lease recovery, outage pause/reconnect, conservative local lease tracking, uncertain-write reconciliation across mutations, duplicate/redelivery scenarios, supervised maintenance failures, full graceful shutdown/draining | Recovery serialization, operation/outage timeouts, lease tracking, shutdown bounds and abandonment behavior |
 | 05 — Execute reports and resumable batches | Retrieve a report URL; observe batch progress, automatic checkpoint resumption, and manual-reset behavior | Report mock, batch handler/checkpoints, progress/results, checkpoint/finalization races and exhaustion | Deterministic interruption controls; any still-relevant checkpoint constraints. Future real external-action keys remain out of scope |
@@ -62,7 +63,7 @@ layouts may be installed together without building all associated features at on
 7. Completion evidence and remaining limitations.
 
 Spec 00 now defines the setup gate. Resolve its tooling choices and execute it
-before starting spec 01. Spec 01 is now drafted for review; its protocol proposals and test seams remain unconfirmed. Expand later specs
+before starting spec 01. Spec 01 is implemented with accepted protocols and real-service behavioral seams. Expand later specs
 before their implementation, using lessons from earlier slices. This avoids six
 large speculative implementation prescriptions while keeping total scope visible.
 Do not turn every open question into another spec: resolve it in the milestone
@@ -82,7 +83,7 @@ A fresh session may implement each spec. Preparing the next spec may happen afte
 verification in the same session or in a fresh planning session, using recorded
 commands, outcomes and commit identity. Test seams still require confirmation.
 
-## Proposed verification direction — not yet confirmed
+## Verification direction — accepted for spec 01
 
 Primary seam: public HTTP API against real PostgreSQL and RabbitMQ with real API,
 worker and maintenance processes. Observe results/status through HTTP; use process
@@ -94,8 +95,7 @@ alone demonstrate all transaction interleavings or an ambiguous commit.
 
 Secondary seam: a small public persistence interface against real PostgreSQL for
 atomic claims, stale-token rejection, idempotency arbitration and transaction
-outcome scenarios that HTTP cannot reliably orchestrate. Exact signatures and fault
-controls still need design and confirmation; do not write tests at an invented seam.
+outcome scenarios that HTTP cannot reliably orchestrate. Spec 01 records the implemented production operation interface and real-server fault controls.
 These checks cannot prove broker delivery or whole-process behavior.
 
 Broker protocol scenarios should exercise the real selected client and broker,

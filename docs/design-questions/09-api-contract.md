@@ -247,3 +247,39 @@ shared Job response used by submission, retrieval, listing, cancellation and ret
 Do not replace it with null, response time or a derived timestamp. Keep the accepted
 schema without an updated_at column. Existing lifecycle timestamps remain as agreed.
 This resolves the review conflict; no application implementation is authorized.
+
+
+## Spec 01 D1: temporary supported submissions proposal
+
+Status: accepted on 2026-12-03 with all spec 01 recommendations. Implementation authorized.
+
+Support immediate email only in spec 01. Validate the complete final-contract
+request (including type-specific payload) and Idempotency-Key before lookup.
+Malformed input retains 422 validation_error. A valid non-email type returns 422
+unsupported_job_type in the existing HTTP error envelope, before persistence.
+For email, arbitrate an existing key first: matching original input returns 200,
+different input returns 409, regardless of current scheduling eligibility.
+For new work, compare scheduled_at with DB time inside submission: a future
+schedule returns 422 unsupported_schedule with no job, key binding or intent.
+Omitted/null/past schedules are supported; preserve explicit original timestamps.
+No broker dependency is introduced for submission.
+
+This avoids accepting work without its handler/scheduler. Using dedicated codes
+lets callers distinguish a temporary release limitation from malformed input.
+Alternative: implement scheduler and all handlers now, expanding beyond spec 01;
+accepting unsupported work without them could strand jobs. These temporary errors
+must be removed as later milestones add support; the final API contract stands.
+
+Next discussion after agreement: D2 database serialization/clock protocol, followed
+by the remaining affected decisions and explicit behavioral-seam confirmation.
+
+
+### Spec 01 validation/storage implementation
+
+D1 was accepted with all spec 01 recommendations. HTTP/persistence/transport
+verification seams are accepted. Validation occurs before key lookup. JSON strings
+must be valid Unicode without NUL because PostgreSQL JSONB cannot represent those
+values; reject them with 422 validation_error rather than reporting DB unavailability.
+Nonfinite JSON numbers are invalid. No new body/string size ceiling is imposed.
+The final API still includes later job types/routes; their temporary rejection is
+specific to this incomplete release. See spec 01 for implementation evidence.
