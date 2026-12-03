@@ -37,14 +37,22 @@ def database(token):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "001-smoke.sql").write_text(
                 "CREATE TABLE migration_probe (id integer PRIMARY KEY);\n"
-                "-- rollback\nDROP TABLE migration_probe;\n"
             )
+            Path(directory, "001-smoke.rollback.sql").write_text("DROP TABLE migration_probe;\n")
             backend = get_backend(url)
             try:
                 migrations = read_migrations(directory)
                 with backend.lock(timeout=10):
                     backend.apply_migrations(backend.to_apply(migrations))
                     check(not backend.to_apply(migrations), "Migration not recorded")
+                    with psycopg.connect(dbname=name, connect_timeout=5) as verification:
+                        check(
+                            verification.execute(
+                                "SELECT to_regclass('migration_probe') IS NOT NULL"
+                            ).fetchone()
+                            == (True,),
+                            "Applied migration did not create its table",
+                        )
                     backend.rollback_migrations(backend.to_rollback(migrations))
             finally:
                 backend.connection.close()

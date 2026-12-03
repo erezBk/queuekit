@@ -461,3 +461,13 @@ a retrying publisher, duplicate messages, and a database claim per delivery.
 Subsequent agreements on leases, claim tokens, recovery, and scheduling are
 consolidated in the [current system design](../system-design.md). Concrete
 technologies, retry generations, priority, and acknowledgements remain open.
+
+
+## Spec 01 protocol acceptance and implementation (2026-12-03)
+
+User accepted D1–D9 and the proposed real HTTP/persistence/transport seams and
+requested implementation, superseding historical unaccepted-protocol statements
+for this milestone. Authoritative disposition now uses a job-row lock and fresh committed state. Idle-only basic.get, bounded acknowledgements and channel/connection close preserve unresolved-delivery recovery; no delivery-tag replay after ambiguity. Publisher confirms mandatory routing before outbox marking.
+See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
+Later feature implementation remains outside this acceptance.

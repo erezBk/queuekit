@@ -1,23 +1,15 @@
 # QueueKit
 
-Distributed background job processing assignment. Spec 00 provides a reproducible
-Python environment and real PostgreSQL/RabbitMQ probes. API, worker, maintenance
-and application schema are upcoming milestones; there are no job endpoints yet.
+Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
+execution transport. Spec 01 implements immediate mock email submission, durable
+idempotency, publication, leased execution and successful completion. Later specs
+add scheduling, failure/retry, listing/cancellation, recovery, reports/batches and
+operational health. There is no frontend.
 
-## Prerequisites and configuration
+## Run
 
-Install Docker Desktop (or Docker Engine plus Compose), start its daemon, and verify:
-
-```sh
-docker version
-docker compose version
-```
-
-Compose v2 syntax is required; this environment was verified with Docker 29.7.2
-and Compose 5.5.0 (also accepts that syntax). The full smoke command also needs a
-host `python3` for a random resource token. No host database/broker installation or
-host Python dependencies are required. Downloads require registry/PyPI access.
-
+Install and start Docker with Compose v2. The locked image contains Python 3.15.2,
+uv 0.13.12 and all runtime/test dependencies; no host Python packages are needed.
 From the repository root:
 
 ```sh
@@ -25,61 +17,132 @@ cp .env.example .env
 docker compose config --quiet
 docker compose build app
 docker compose up -d --wait --wait-timeout 180 postgres rabbitmq
+docker compose up -d --wait --wait-timeout 180 api worker maintenance
 ```
 
-The example credentials are for isolated local development. Configure URL-safe
-values in `.env` before first startup. Real `.env` files are ignored. Services use
-the Compose network (`postgres:5432`, `rabbitmq:5672`), without host port exposure.
-Named volumes retain service data. Keep the RabbitMQ hostname/node identity stable.
-Changing initialization credentials does not change users inside existing volumes;
-restore the matching configuration or change users through the service admin tools.
-
-## Environment smoke checks
+The `migrate` prerequisite applies Yoyo SQL migrations before any application role
+starts. Failed migration blocks startup. Run migrations again safely with:
 
 ```sh
-sh scripts/check-environment.sh
-sh scripts/check-environment.sh
+docker compose run --rm --no-deps -T app python -m queuekit.migrate
 ```
 
-Each invocation builds from the lock, waits at most 180 seconds for readiness,
-and runs probes as the non-root application user on the Compose network. It checks
-Yoyo migration apply/record/rollback in a disposable database, SQL authentication,
-query/commit/rollback, a durable quorum queue, positively confirmed mandatory
-persistent publishes, priority backlog order 3 > 2 > 1, receive/ack, and retained SQL
-and broker data across dependency restart. A second invocation demonstrates reuse.
-Expected output includes `PASS` for each probe and the environment smoke.
-
-**The smoke command restarts this project's dependency containers.** Run it while
-no application work depends on them. It deletes only its random smoke schema,
-database and queue. It leaves service containers and volumes available. On failure
-it prints service status and recent logs, then attempts cleanup. A failed cleanup
-prints the token and project; rerun it using:
+The API listens on [localhost:8000](http://localhost:8000); PostgreSQL and RabbitMQ
+are accessible only on the Compose network. Local example credentials are in
+`.env.example`. Use URL-safe credentials; real `.env` files are ignored. Existing
+volumes retain their original initialization credentials when `.env` changes.
 
 ```sh
-docker compose -p PROJECT run --rm -T app python scripts/environment_smoke.py cleanup TOKEN
+curl -s http://localhost:8000/health/live
+curl -i http://localhost:8000/jobs \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: spec01-demo' \
+  -d '{"type":"email","payload":{"to":"user@example.com","subject":"Hello","body":"Welcome"}}'
+curl -s http://localhost:8000/jobs/JOB_UUID
 ```
 
-The fresh-environment check uses a separate project and separate volumes:
+Poll GET until `status` is `completed`; normal mock email takes 1–3 seconds, plus
+pickup/publication time. The completed response contains `result.message_id`,
+attempts 1, retry_cycle 1, max_attempts 3, lifecycle timestamps and null error/progress.
+A new submission returns `201` and `Location`. The same key and validated input
+returns `200` with the current existing job; changing input returns `409`.
+No key creates independent work. If submission returns `503`, it may have committed:
+retry the same input with the same key. Keys are retained for the job's lifetime.
+
+Watch contextual JSON worker/publisher logs:
 
 ```sh
-COMPOSE_PROJECT_NAME=queuekit-fresh sh scripts/check-environment.sh
-# Only these disposable fresh-check volumes are removed:
-docker compose -p queuekit-fresh down -v
+docker compose logs -f api worker maintenance
 ```
 
-Use a new project name if `queuekit-fresh` already contains data you need. Normal
-shutdown preserves development data:
+Normal shutdown retains storage:
 
 ```sh
 docker compose down
 ```
 
-Do not use `down -v` on the development project to fix a startup issue.
+Do not use `down -v` on development storage to fix startup problems. Workers stop
+receiving and drain current work for up to 15 seconds while renewing ownership.
+At the bound they stop local work; spec 01 does not recover abandoned claims.
 
-## Python tooling
+## Verify spec 01
 
-The container uses pinned uv 0.13.12 and Python 3.15.2. For local editing install
-that uv release, then:
+```sh
+python3 scripts/check-spec01.py
+```
+
+The host needs Python 3.11+ and Docker/Compose only. The command builds a uniquely
+named locked image, creates a random Compose project with empty volumes, applies
+migrations twice, and runs pytest against real PostgreSQL/RabbitMQ. Test data uses
+a separate database from the subsequent three-role Compose demonstration. No bind
+mounts or development volumes are used. It then demonstrates completion/replay/
+conflict, broker-independent acceptance and reconnection, dependency-free liveness,
+safe DB errors, clean shutdown and migration-failure gating. All operations and
+polls have finite deadlines. It removes only its own project volumes/image, on
+success or failure. Failure prints service status and recent logs.
+
+Tests cover public HTTP, production persistence operations and production broker
+operations. The uncertainty tests forward a real COMMIT, drop the caller connection
+and hold the original server transaction behind a deferred trigger/advisory-lock
+barrier. Reconciliation must wait for that transaction; a simple exception stub
+would not prove this. Test action timing can be fixed within 1–3 seconds, and lease
+intervals shortened, while the actual database clock remains authoritative.
+See [test coverage](tests/README.md) and [spec evidence](docs/specs/01-submit-and-complete.md).
+
+For application tests on an **already migrated disposable** project:
+
+```sh
+docker compose -p DISPOSABLE_PROJECT run --rm --no-deps -T app \
+  python -m pytest -q -p no:cacheprovider
+```
+
+The tests create jobs/worker history and temporary queues and install isolated fault
+controls. Run the fresh-project harness above to avoid adding test data to ordinary
+storage. No CI platform is added.
+
+## Environment smoke checks
+
+```sh
+sh scripts/check-environment.sh
+```
+
+This older infrastructure probe checks disposable SQL/migration apply/rollback,
+quorum broker confirm/ack/priority and restart persistence. **It restarts the current
+project's dependencies**, so run it without active application work. For an isolated
+run, use `COMPOSE_PROJECT_NAME=queuekit-fresh sh scripts/check-environment.sh` with
+an unused project name; remove only that disposable project's volumes afterward.
+Spec 00 probes supplement application tests; they do not establish lifecycle safety.
+
+## Configuration
+
+Edit `.env` before Compose startup. Time values are seconds; defaults:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `QUEUEKIT_PORT` | 8000 | Host API port, loopback only |
+| `QUEUEKIT_QUEUE` | queuekit.jobs | Shared durable quorum queue |
+| `QUEUEKIT_MAX_ATTEMPTS` | 3 | Budget snapshotted into new jobs |
+| `QUEUEKIT_DB_TIMEOUT` | 5 | Persistence deadline, including commit |
+| `QUEUEKIT_BROKER_TIMEOUT` | 5 | Broker operations/close |
+| `QUEUEKIT_RETRY_INTERVAL` | 1 | Dependency reconnect/idle polling |
+| `QUEUEKIT_LEASE_SECONDS` | 30 | DB ownership lease |
+| `QUEUEKIT_HEARTBEAT_SECONDS` | 10 | Renewal interval |
+| `QUEUEKIT_LEASE_MARGIN` | 1 | Conservative local ownership margin |
+| `QUEUEKIT_OUTAGE_WAIT` | 10 | Maximum per-attempt outage/reconciliation wait |
+| `QUEUEKIT_DRAIN_SECONDS` | 15 | Worker shutdown drain |
+
+Intervals must be finite and positive; heartbeat must be shorter than lease minus
+margin. A longer timeout/outage/drain setting never extends ownership. Application
+SQL statement/lock waits are capped at three seconds; migration execution is capped
+at 60 seconds. Psycopg cancellation cleanup can add up to ten bounded seconds after
+an operation deadline. An independent lease watchdog stops local handler progression
+while cleanup finishes. If increasing worker drain/broker bounds, also increase Compose's
+worker `stop_grace_period` to allow cleanup (20 seconds by default).
+Direct process entry points use libpq `PG*` variables and `RABBITMQ_HOST`,
+`RABBITMQ_USER`, `RABBITMQ_PASSWORD`. Test controls `QUEUEKIT_EMAIL_DELAY_MIN/MAX`
+can fix the mock delay within the normal 1–3 second range.
+
+For local editing, use pinned uv 0.13.12:
 
 ```sh
 uv sync --locked
@@ -87,36 +150,40 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-`uv.lock` pins transitive packages and distribution hashes. `pyproject.toml` pins
-direct dependencies. To change dependencies, edit metadata then regenerate using
-the pinned uv release and review the lock. No generated file edits are needed.
-pytest is installed for later behavioral milestones; no application tests exist.
-The smoke probes are infrastructure evidence, not application lifecycle tests.
+No dependency versions changed for spec 01. The shared development image includes
+locked test/lint dependencies and runs as a non-root user.
 
-## Troubleshooting
+## Architecture and current limits
 
-- Missing Docker socket / cannot connect: start Docker Desktop and check the selected
-  context with `docker context show`, then rerun `docker info`.
-- Older uv cannot locate Python 3.15.2: use uv 0.13.12 or the container workflow.
-- Readiness failure: inspect `docker compose ps -a` and
-  `docker compose logs --tail=80 postgres rabbitmq`; check Docker memory/disk space.
-- Authentication failure after editing `.env`: initialized volumes keep original
-  users/passwords. Use matching values; do not delete unrelated data.
-- Image/package download failures: verify registry/PyPI connectivity and system
-  certificate trust. A host Python certificate-store failure was observed during
-  metadata discovery; system curl and uv downloads succeeded with verification.
-- A smoke failure is a nonzero exit, even if cleanup succeeds. Keep diagnostics and
-  retry after resolving the service error. Concurrent probes use unique resources,
-  but restarting the same dependency project concurrently is unsupported.
+Submission commits the job and one outbox intent together. Unique-key INSERT
+arbitrates concurrent keys; a separate fresh SELECT compares original input using
+JSONB equality and UTC-normalized original schedule. Mutable eligibility time is
+never used as original input. PostgreSQL is the authority; API submission does not
+contact RabbitMQ.
 
-## Architecture and records
+One maintenance publisher orders outstanding intents by priority, creation time
+and ID, sends persistent mandatory prompts to the durable quorum queue and marks
+them only after positive routing/confirmation. An uncertain send/mark can duplicate
+prompts. Each worker uses idle-only `basic.get`, then locks the job to claim it and
+insert an attempt in one transaction. It acknowledges before its mock action;
+acknowledgement failure does not erase valid DB ownership. All renewals/completion
+and uncertain-write reconciliation lock that same job row and check ownership
+against a wall-clock sample taken after lock acquisition. Completion saves job and
+attempt outcome together. A local monotonic deadline conservatively bounds work.
 
-The future API, independent worker and maintenance roles share the same image;
-commands can override its default smoke-help entry point. PostgreSQL owns lifecycle
-state; RabbitMQ carries execution prompts. A single retained broker node offers
-ordinary restart persistence, without broker HA. Native returned-message priority
-exceptions remain accepted. No application queue is created by setup.
+Only email and omitted/null/past schedules are accepted in this release. Valid
+unsupported types return `422 unsupported_job_type`; new future schedules return
+`422 unsupported_schedule`. Invalid fields/types/JSON/keys/UUIDs use the agreed
+`422 validation_error` envelope. Strings must be valid Unicode without NUL, because
+PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
+or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
+
+Automatic/manual retry, scheduler, cancellation/listing, reports/batches, expired-
+lease recovery, worker presence updates and diagnostic `/health` remain later work;
+these routes do not return placeholder success. A crashed/abandoned processing job
+can remain stranded until spec 04. No exactly-once external effects, PENDING prompt-
+loss repair, HA, DLQ or fairness/aging guarantee is claimed. Worker identity rows
+support attempt history only; they are not current presence evidence.
 
 See [system design](docs/system-design.md), [assignment plan](docs/assignment-plan.md),
-[spec 00 evidence](docs/specs/00-environment-readiness.md),
-[tooling choices and sources](docs/specs/00-tooling.md), and [decisions](DECISIONS.md).
+[roadmap](docs/specs/README.md), [decisions](DECISIONS.md) and [AI usage](AI_USAGE.md).

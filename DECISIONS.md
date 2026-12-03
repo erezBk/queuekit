@@ -401,3 +401,37 @@ Quorum priority maps 1–3 identically; persistent mandatory confirmed publishin
 no TTL/length limit, reject-publish overflow, and disabled broker delivery limit
 preserve current transport contracts. Returned-message exception stands. These
 setup choices do not settle application claim, reconnect, shutdown or test seams.
+
+
+## Spec 01 implementation (2026-12-03)
+
+- User accepted all spec 01 recommendations and real HTTP/persistence/transport
+  seams, acknowledging temporary limitations between milestones. Only immediate
+  mock email, retrieval and dependency-free liveness ship here; unsupported types
+  and new future schedules return explicit 422 codes. No later-route placeholders.
+- Yoyo applies the four-table schema and six agreed indexes before role startup.
+  UUID4 identities and restrictive FKs retain job/worker/history; ownership,
+  terminal/result and attempt-outcome pairs are checked. No cleanup/cascades.
+- Explicit READ COMMITTED, unique-key INSERT arbitration and a separate fresh
+  SELECT/JSONB comparison preserve concurrent idempotency without an upsert or
+  fingerprint. Immutable requested schedule preserves input after eligibility changes.
+- Job-row locks serialize claim, renewal, completion and uncertain-write verification;
+  DB wall-clock sampling follows lock acquisition. This rejects stale owners even
+  after lock waits. Job/attempt outcome commits together. Reconciliation waits for
+  the original mutation, recognizing tokens/results without replaying an action.
+- One publisher selects 20 ordered intents, performs bounded broker I/O outside SQL
+  locks, and marks only after persistent mandatory positive confirmation. Ambiguity
+  permits duplication. Parallel publishers need future coordination.
+- Non-robust idle-only basic.get avoids a local waiting buffer and stale delivery-tag
+  replay. Ack failure is ambiguous in the selected client; bounded close restores
+  unresolved-delivery recovery, while an already valid owner may continue.
+- Lease/heartbeat defaults 30s/10s, local safety margin 1s, DB/broker operation 5s,
+  SQL lock/statement 3s, reconnect 1s, outage wait 10s, worker drain 15s. Driver
+  cancellation cleanup is separately bounded; an independent lease watchdog stops
+  local work during cleanup. Local monotonic ownership budget starts before granting calls and never outlives DB
+  TTL. On ownership loss local work stops; expired recovery is deferred to spec 04.
+- General body/string ceilings remain an accepted interim gap. Invalid Unicode,
+  NUL and nonfinite JSON values return validation errors before storage.
+- Prefer real-service behavior checks to internal mocks. Uncertain COMMIT tests use
+  a wire proxy plus a deferred DB trigger barrier; simple exception injection would
+  miss an original transaction still committing. There is no HA/performance claim.

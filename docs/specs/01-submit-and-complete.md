@@ -1,8 +1,9 @@
 # Spec 01 — Submit and complete a job
 
-Status: draft for review — no application implementation authorized by this spec.
-Agreed lifecycle/API requirements are binding. Recommendations below are proposals;
-SQL protocols, temporary API scope and behavioral test seams remain unconfirmed.
+Status: implemented and verified on 2026-12-03. User accepted D1–D9 and the
+proposed behavioral verification seams, acknowledging incremental-release limits.
+Historical proposal wording below is superseded by this acceptance and the concrete
+protocol record added below; lifecycle/API requirements remain binding.
 
 ## Outcome
 
@@ -128,11 +129,11 @@ success for these routes. No frontend, DLQ, aging or PENDING delivery-loss repai
     broker access, including while dependencies are unavailable. It is not readiness
     or the deferred diagnostic `/health` endpoint.
 
-## Decisions to review before affected implementation
+## Accepted implementation decisions
 
-These are recommendations, not accepted changes. Discuss one question at a time;
-record accepted answers in the existing topic, system design, DECISIONS and open
-register as appropriate. Do not infer acceptance from generating this document.
+The user explicitly accepted D1–D9 and the proposed seams on 2026-12-03. The
+table preserves alternatives and review conditions; the concrete protocol record
+below supplies the implemented details. Acceptance was not inferred from silence.
 
 | ID | Recommendation | Alternative and cost | Review/completion condition |
 | --- | --- | --- | --- |
@@ -149,10 +150,10 @@ register as appropriate. Do not infer acceptance from generating this document.
 Driver-specific SQL and client method details must be verified against the pinned
 versions during implementation. This draft selects no new versions or libraries.
 
-## Proposed behavioral verification — confirmation required
+## Accepted behavioral verification
 
-No tests are authorized at an invented or unconfirmed seam. Keep the existing six
-assignment test areas; this milestone covers submission/retrieval, completion and
+HTTP, production persistence and transport seams below were explicitly accepted.
+Keep the existing six assignment test areas; this milestone covers submission/retrieval, completion and
 idempotency, plus the necessary focused safety checks below.
 
 | Proposed seam | Real dependencies and controls | Behaviors covered | Gaps |
@@ -215,13 +216,86 @@ The implementation must document exact migration/start/stop commands and then sh
 
 ## Completion evidence and limitations
 
-Not executed: this is a specification only. Completion requires accepted blocking
-protocol decisions and confirmed seams, passing acceptance evidence, exact commands,
-relevant fault outcomes, migration/startup repeatability, and reviewed documentation.
-Record verification date, commit identity, actual checks and any omissions here.
-Update README, AI_USAGE and accepted design/decision records as implementation proceeds.
+Verified 2026-12-03 on branch `impl/spec-1`, based on commit `8cc2143` plus this
+implementation. Fresh image/source snapshots were exercised without bind mounts.
+Final tested application image: `sha256:d069c7f8d3e8055b987b439849c87242e4a7d27dd846793f63173f54eab6f72c`.
+The implementation commit containing this evidence is the reproducible source
+revision; no dependency pins changed.
+
+Commands and observed results:
+
+- `python3 scripts/check-spec01.py`: PASS on isolated project
+  `queuekit-spec01-8c507f0e0be6` (30 tests), then on a second fresh project
+  `queuekit-spec01-72797700f138` (33 passed in 35.74s). After the final independent
+  lease-watchdog review, `queuekit-spec01-fdc79a75197f` passed the complete suite
+  again: **33 passed in 34.78s**, all demonstration gates and owned cleanup.
+  Each successful run built the locked image, applied migrations twice and passed container
+  Ruff checks. The final run separates test storage from demo storage.
+- Both runs passed all-role startup, the normal-delay email journey, 200 completed
+  replay, 409 changed-input conflict, broker stop/durable acceptance/reconnect and
+  completion without resubmission, dependency-free liveness with both dependencies
+  stopped, safe 503 persistence failure, bounded shutdown, and failed-migration
+  prevention of API startup. Each removed only its own random volumes/image.
+- `COMPOSE_PROJECT_NAME=queuekit-spec01-check sh scripts/check-environment.sh`:
+  PASS corrected migration apply/record/rollback, SQL commit/rollback/restart,
+  broker mandatory confirm/ack/priority and retained-message restart persistence.
+- Host `ruff check .`, `ruff format --check .` and `git diff --check`: PASS.
+
+Acceptance coverage:
+
+| Criteria | Evidence |
+| --- | --- |
+| 1 | Fresh locked-image runs, repeated migrations and injected migration exit 7 blocking API startup |
+| 2–5 | HTTP full Job/default/null/error contract, validation-before-key lookup, schedule normalization/original input, concurrent matching/mixed keys, keyless independence, completed replay; real intent-insert failure rolls back job/key too |
+| 6–7 | Real composed broker outage/reconnect completes retained work; ordered full-candidate selection before LIMIT; persistent mandatory confirmation; missing-route send raises without positive confirmation |
+| 8–10 | Competing real DB claims yield one attempt; rollback consumes none; nonpending/missing classification; pending ignores mutable available_at; unresolved transport delivery redelivers; uncertain claim uses real in-flight COMMIT barrier and serialized reconciliation |
+| 11–12 | Wrong/expired-owner rejection; post-lock wall-clock sample after expiry; atomic matching attempt completion; real ambiguous completion reconciles original result; short lease renews through drain; blocked renewal and short drain abandon safely |
+| 13 | HTTP liveness works with invalid DB connection settings and with both composed dependencies stopped |
+
+Spec and engineering review covered all changed/new source, SQL, Compose, test and
+record files. No material known implementation defect remains in this slice.
+Tests do not enumerate every broker nack/timeout/partition timing, implement spec 04
+recovery, establish full priority behavior, or prove HA/performance/exactly-once
+external effects. Those limits are distinct from the exercised real transaction
+ambiguity. No full-system completion or diagnostic-health guarantee is claimed.
 
 Interim limits must remain explicit: only the supported email journey, no automatic
 recovery of stranded processing jobs, no diagnostic health/presence guarantee,
 no exactly-once external effects, no post-publication PENDING repair and no HA.
 A complete success path without ownership/uncertainty safeguards does not close spec 01.
+
+
+## Implementation authorization and concrete protocols (2026-12-03)
+
+User accepted all recommendations and verification seams and requested implementation.
+D1 follows the API-topic temporary-scope proposal. D2/D6: READ COMMITTED;
+job-row SELECT FOR UPDATE serializes claims, renewal, completion and reconciliation;
+sample clock_timestamp() after acquiring the row lock. Reconciliation uses a fresh
+connection and the same lock, so an in-flight mutation must finish before inspection.
+No deletion initially. Operations lock job before matching attempt; submission uses
+unique-key arbitration as D3, separate fresh SELECT and JSONB equality. UUID4 IDs.
+D4: one maintenance publisher, up to 20 ordered intents, no SQL locks across broker
+I/O, positive mandatory confirmation before marking; any failure backs off 1 second.
+No HA publisher coordination is promised. D5: non-robust connection, basic.get only
+when idle; close uncertain channels rather than replay delivery tags. Ack is bounded;
+the selected client cannot prove an ack write was unsent after failure, so no
+blind retry is performed; bounded close restores unresolved-delivery recoverability.
+D7: DB operation 5s, statement/lock 3s, broker 5s, reconnect 1s, outage wait 10s,
+lease 30s, heartbeat 10s, local safety margin 1s, shutdown drain 15s by default.
+Local monotonic lease budget starts before the granting operation; DB TTL also caps
+it. An independent watchdog stops local work at that budget even if Psycopg
+cancellation cleanup adds up to ten bounded seconds after the operation deadline. Ownership deadlines override operation/outage/drain budgets. Configuration must
+preserve heartbeat < lease - margin. D8: accepted six indexes and four tables,
+restricting FKs including attempt worker identity; ownership pairs, terminal timestamp,
+result and attempt-outcome pairing checks. No cleanup/cascades or retention policy.
+D9: accept interim absence of a general request-body ceiling; no new string ceilings.
+
+Confirmed production persistence interface: submit/get; register_worker; claim and
+reconcile_claim; renew/complete and reconcile_completion; pending_intents and
+mark_published. Claim outcomes explicitly distinguish own valid ownership, pending,
+other/expired processing, terminal/scheduled, missing and budget exhausted. Public
+inspect(job_id) exposes a diagnostic lifecycle snapshot including attempt/intent
+history for persistence callers/tests, never HTTP clients. Tests use real PostgreSQL
+and broker; raw driver connections are fault/barrier controls only, not assertion
+side channels. HTTP uses separate roles; transport checks use the production Broker
+interface. No internal mocks or in-memory dependency substitutes.

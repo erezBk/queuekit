@@ -1,5 +1,19 @@
 # Open Design Questions
 
+## Current resolution override — spec 01
+
+On 2026-12-03 the user accepted all spec 01 recommendations and its proposed
+behavioral seams, authorizing incremental implementation. See the [concrete protocol
+record](specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+and [system design](system-design.md#spec-01-implementation-and-accepted-protocols).
+This supersedes older statements below that spec 01 SQL/transport protocols,
+timeout/drain defaults, cross-field constraints, UUID variant or seams remain open.
+Q1 and Q4 concrete mechanics are resolved for spec 01; Q2 scheduler/retry mechanics
+and expanded spec 04 recovery/outage verification remain later work. Q3 stays deferred.
+D9 accepts an interim absence of a general body ceiling, without inventing limits.
+No job/worker/history cleanup is implemented. Full diagnostic health/presence and
+future external-effect idempotency policies remain open for their milestones.
+
 ## API contract agreed; implementation follow-ups open
 
 User accepted all six assignment APIs and input/output schemas together. See
@@ -20,7 +34,8 @@ questions from optional improvements.
 
 ## Q1. What happens to a queue message when its job cannot be claimed?
 
-Status: partially agreed. Acknowledge after confirmed successful claim commit,
+Status: resolved for spec 01, including concrete mechanics in the current resolution above.
+Acknowledge after confirmed successful claim commit,
 before handler execution, relying on database lease recovery and scheduler/outbox
 for retries when budget remains. See the [decision](design-questions/01-job-source-of-truth.md#follow-up-when-to-acknowledge-a-successfully-claimed-message).
 Also agreed: acknowledge a message confirmed from committed authoritative DB state
@@ -31,7 +46,7 @@ Only recovery handles lease expiry; consumers do not opportunistically recover.
 Acknowledgement failure after confirmed claim: retry once where safely supported,
 with bounded calls; otherwise log and proceed under valid ownership/lease. Success
 is not required for execution. See [decision](design-questions/01-job-source-of-truth.md#follow-up-acknowledgement-fails-after-a-confirmed-claim).
-Concrete DB/queue mechanics remain open before implementation.
+Concrete job-row locking, idle pull/ack/close and bounded retry mechanics are implemented in spec 01.
 
 Discovered while discussing delayed retries and worker crash recovery:
 
@@ -108,7 +123,8 @@ delegated separately to the future implementation/spec session.
 
 ## Q4. What should a worker do if it cannot tell whether its claim committed?
 
-Status: reconciliation behavior agreed; DB/queue mechanics remain open.
+Status: resolved for spec 01: fresh READ COMMITTED SELECT FOR UPDATE serializes
+verification with original writes, then samples DB wall time and inspects token/lease.
 
 A timeout or connection loss can leave the worker uncertain whether it owns the
 job. An error proves neither commit nor rollback. Implementation must verify current
