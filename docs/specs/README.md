@@ -1,11 +1,10 @@
 # Implementation spec roadmap
 
-Status: six behavioral milestones accepted, plus environment readiness. Specs 00–04
-are implemented and verified. The user’s 2026-12-03 implementation request authorized
-spec 04 D1–D6 and expanded controls. Its fresh harness passed 87 tests, Ruff, query
-plans, Compose journeys and independently confirmed cleanup; see its completion
-evidence. Spec 05 is drafted for review; D1–D6 and its expanded verification controls await
-confirmation. Specs 05–06 remain future work, without implementation authorization.
+Status: specs 00–05 are implemented and verified. The fresh spec 05 harness passed
+113 tests, Ruff, query plans, all Compose journeys and independently confirmed cleanup. The user
+requested implementation and explicitly approved expanded seams and bounded item
+gates on 2026-12-03, superseding its draft-only handoff. Spec 06 is drafted; its operational proposals and expanded test seams await review,
+without implementation authorization. See each spec's completion evidence.
 
 ## Purpose and authority
 
@@ -29,7 +28,7 @@ split a milestone further only if concrete implementation needs justify it.
 | [03 — Inspect and control queued work](03-inspect-and-control-queued-work.md) | List/filter jobs, cancel waiting jobs, and demonstrate priority selection over a controlled backlog | Listing/pagination, cancellation and claim races, scheduled cancellation, outbox ordering and available-queue priority verification | Remaining request limits, list queries, controlled priority-test setup respecting the returned-message exception |
 | [04 — Recover safely from failures](04-recover-safely-from-failures.md) | Kill an active worker and observe recovery; restore dependencies and observe safe continuation without stale writes | Expired-lease recovery, outage pause/reconnect, conservative local lease tracking, uncertain-write reconciliation across mutations, duplicate/redelivery scenarios, supervised maintenance failures, full graceful shutdown/draining | Recovery serialization, operation/outage timeouts, lease tracking, shutdown bounds and abandonment behavior |
 | [05 — Execute reports and resumable batches](05-execute-reports-and-resumable-batches.md) | Retrieve a report URL; observe batch progress, automatic checkpoint resumption, and manual-reset behavior | Report mock, batch handler/checkpoints, progress/results, checkpoint/finalization races and exhaustion | Deterministic interruption controls; any still-relevant checkpoint constraints. Future real external-action keys remain out of scope |
-| 06 — Operate and submit the system | A fresh checkout starts reproducibly, exposes agreed diagnostic health, and passes the complete behavioral suite | Worker presence and health statistics/probes, structured contextual logging completed across roles, clean startup/restart checks, README examples, DECISIONS and AI_USAGE reconciliation, submission evidence | Bounded health probes, worker registry cleanup and remaining delivery-scope gaps |
+| [06 — Operate and submit the system](06-operate-and-submit-the-system.md) | A fresh checkout starts reproducibly, exposes agreed diagnostic health, and passes the complete behavioral suite | Worker presence and health statistics/probes, structured contextual logging completed across roles, clean startup/restart checks, README examples, DECISIONS and AI_USAGE reconciliation, submission evidence | Bounded health probes, worker registry cleanup and remaining delivery-scope gaps |
 
 Complete spec 00 first, then implement the behavioral specs in order. Setup has
 a concrete completion gate: successful client operations against both real services

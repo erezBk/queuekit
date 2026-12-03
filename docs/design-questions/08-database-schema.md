@@ -739,3 +739,15 @@ DESC/id DESC using top-N heapsort. No general listing-order index is added witho
 a workload/latency target and stronger evidence. Deep offsets still cost work and
 full Job pages have no byte ceiling. This resolves current query-plan inspection,
 not future scale planning. Exact fresh-run observations are linked from spec 03.
+
+## Spec 05 implementation resolution — 2026-12-03
+
+The existing jobs checkpoint column and constraints are sufficient; no migration is
+needed. New batch INSERT sets completed_item_count=0 in the same transaction as its
+initial outbox intent (if immediate); other types keep SQL NULL. Checkpoint writes
+lock jobs first, then sample DB wall time, and only change the prefix by one under
+the current unexpired token. Fresh locked reads serialize ambiguity resolution.
+Completion requires a full prefix and never changes it. Recovery preserves it;
+manual retry atomically resets it. Historical per-attempt prefix snapshots are
+omitted, accepting limited past-item attribution. See spec 05 for authorization,
+public Store contracts and verification evidence; general byte limits stay deferred.

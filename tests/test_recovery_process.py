@@ -48,6 +48,8 @@ async def processes():
             args = (
                 ["tests/gated_worker.py", port]
                 if role == "worker"
+                else ["tests/batch_worker.py", port]
+                if role == "batch"
                 else ["tests/faulty_worker.py"]
                 if role == "faulty"
                 else ["-m", "queuekit.maintenance"]

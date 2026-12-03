@@ -45,10 +45,6 @@ class Store:
                 yield conn
 
     async def submit(self, submission, key=None):
-        if submission.type not in ("email", "webhook"):
-            raise Rejection(
-                422, "unsupported_job_type", "This release supports email and webhook jobs only."
-            )
         candidate = uuid4()
         async with self.connection() as conn:
             # Existing-key resolution precedes new-work eligibility; validation precedes this call.
@@ -61,8 +57,9 @@ class Store:
             row = await (
                 await conn.execute(
                     """INSERT INTO jobs (id,type,payload,status,priority,max_attempts,
-                    requested_scheduled_at,available_at,created_at,idempotency_key)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    requested_scheduled_at,available_at,created_at,idempotency_key,
+                    completed_item_count)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (idempotency_key) DO NOTHING RETURNING *""",
                     (
                         candidate,
@@ -75,6 +72,7 @@ class Store:
                         submission.scheduled_at if scheduled else now,
                         now,
                         key,
+                        0 if submission.type == "batch" else None,
                     ),
                 )
             ).fetchone()
@@ -280,6 +278,11 @@ class Store:
             row, now = await self._locked(conn, job_id)
             if self._claim_state(row, now, token).kind != "owned":
                 return False
+            if row["type"] == "batch":
+                total = len(row["payload"]["items"])
+                if row["completed_item_count"] != total:
+                    return False
+                result = {"total_items": total, "processed_items": total}
             await conn.execute(
                 """UPDATE jobs SET status='completed',result=%s,error=NULL,finished_at=%s,
                 ownership_token=NULL,lease_expires_at=NULL WHERE id=%s""",
@@ -293,6 +296,40 @@ class Store:
             if cursor.rowcount != 1:
                 raise RuntimeError("Owned job has no unresolved matching attempt")
         return True
+
+    def _checkpoint_state(self, row, now, token, expected):
+        if self._claim_state(row, now, token).kind != "owned":
+            return "lost"
+        if row["type"] != "batch":
+            raise ValueError("Only batch jobs have checkpoints")
+        if type(expected) is not int or not 0 <= expected < len(row["payload"]["items"]):
+            raise ValueError("Expected prefix must identify an item in the batch")
+        count = row["completed_item_count"]
+        if count == expected + 1:
+            return "confirmed"
+        if count == expected:
+            return "retryable"
+        raise RuntimeError("Batch checkpoint differs from the retained expected prefix")
+
+    async def checkpoint(self, job_id, token, expected):
+        """Commit exactly one item, or confirm its same-owner duplicate request."""
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            state = self._checkpoint_state(row, now, token, expected)
+            if state == "retryable":
+                await conn.execute(
+                    "UPDATE jobs SET completed_item_count=%s WHERE id=%s",
+                    (expected + 1, job_id),
+                )
+                state = "confirmed"
+        return state
+
+    async def reconcile_checkpoint(self, job_id, token, expected):
+        """Serialize with an uncertain write before permitting any item progression."""
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            state = self._checkpoint_state(row, now, token, expected)
+        return state
 
     async def reconcile_completion(self, job_id, token):
         async with self.connection() as conn:

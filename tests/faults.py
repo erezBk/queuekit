@@ -17,7 +17,13 @@ from psycopg import sql
 
 @asynccontextmanager
 async def commit_fault(
-    token, operation="INSERT", table="job_attempts", field="ownership_token", *, rollback=False
+    token,
+    operation="INSERT",
+    table="job_attempts",
+    field="ownership_token",
+    *,
+    rollback=False,
+    query_contains=None,
 ):
     lock_id = uuid4().int % (2**62)
     suffix = uuid4().hex
@@ -60,6 +66,8 @@ async def commit_fault(
         active.add(task)
         upstream = None
         response_task = None
+        dropped = False
+        selected = query_contains is None
         try:
             upstream_reader, upstream = await asyncio.open_connection(
                 os.environ["PGHOST"],
@@ -73,10 +81,16 @@ async def commit_fault(
 
             async def responses():
                 while data := await upstream_reader.read(65536):
-                    if not forwarded.is_set():
+                    if not dropped:
                         writer.write(data)
                         await writer.drain()
                     elif b"COMMIT" in data or b"controlled commit rollback" in data:
+                        if query_contains is not None:
+                            await admin.execute(
+                                sql.SQL("DROP TRIGGER IF EXISTS {} ON {}").format(
+                                    trigger, sql.Identifier(table)
+                                )
+                            )
                         finished.set()
                         return
 
@@ -86,9 +100,17 @@ async def commit_fault(
                 header = await reader.readexactly(4)
                 length = struct.unpack("!I", header)[0]
                 payload = await reader.readexactly(length - 4)
+                if query_contains is not None and query_contains.encode() in payload:
+                    selected = True
                 upstream.write(tag + header + payload)
                 await upstream.drain()
-                if tag == b"Q" and payload.rstrip(b"\x00").upper() == b"COMMIT":
+                if (
+                    tag == b"Q"
+                    and payload.rstrip(b"\x00").upper() == b"COMMIT"
+                    and selected
+                    and not forwarded.is_set()
+                ):
+                    dropped = True
                     forwarded.set()
                     writer.close()
                     await writer.wait_closed()
@@ -124,7 +146,9 @@ async def commit_fault(
         for task in list(active):
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)
-        await admin.execute(sql.SQL("DROP TRIGGER {} ON {}").format(trigger, sql.Identifier(table)))
+        await admin.execute(
+            sql.SQL("DROP TRIGGER IF EXISTS {} ON {}").format(trigger, sql.Identifier(table))
+        )
         await admin.execute(sql.SQL("DROP FUNCTION {}()").format(function))
         await controller.close()
         await admin.close()

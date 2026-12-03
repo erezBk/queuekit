@@ -1,8 +1,9 @@
 # Spec 05 — Execute reports and resumable batches
 
-Status: draft for review, generated on 2026-12-03. Agreed report/batch behavior
-below remains authoritative; D1–D6 and expanded verification controls are proposals.
-Generating this spec does not authorize application implementation or new tests.
+Status: implementation authorized on 2026-12-03 by direct user request. The user
+separately approved the proposed HTTP/real-process, public Store/PostgreSQL and
+wire-fault seams, including bounded test-only item gates. D1–D6 guide this delivery;
+the earlier draft-only handoff is superseded. Fresh final verification passed; see the completion evidence below.
 
 ## Outcome and baseline
 
@@ -25,7 +26,7 @@ Sources of authority:
 - [Assignment requirements](../assignment-plan.md), [decision summary](../../DECISIONS.md)
   and [open register](../open-design-questions.md).
 
-The existing code validates both payloads but Store.submit rejects their execution.
+At the spec 04 baseline, code validates both payloads but Store.submit rejects their execution.
 The jobs table already constrains batch checkpoints to 0–item count and batches to
 1–10 items; Job.from_row already derives progress. Manual retry resets checkpoints;
 automatic failure/recovery preserves them. Worker currently dispatches email/webhook,
@@ -118,9 +119,10 @@ request-byte limits retain their deferred status. No frontend work is included.
     bounded real-service checks and independently confirmed owned-resource cleanup.
     Do not claim exactly-once effects, exhaustive fault coverage or throughput guarantees.
 
-## Proposed implementation decisions
+## Implementation decisions
 
-Review these individually; drafting does not mark them accepted.
+The direct implementation request authorizes these choices; verification controls
+were separately explicitly approved. Retained alternatives explain accepted costs.
 
 | ID | Recommendation and reason | Alternative / accepted cost if selected |
 | --- | --- | --- |
@@ -131,10 +133,10 @@ Review these individually; drafting does not mark them accepted.
 | D5 | Store only the current prefix in jobs; add no attempt checkpoint snapshots or public attempt endpoint. Continue deriving progress from immutable payload/count. | Historical snapshots improve diagnostics but require schema/API scope. Current attempt history proves claims/outcomes, not which items a past attempt processed. Real provider key scope remains deferred. |
 | D6 | Extend test-only execution gates with job/cycle/attempt/item-index events before action, after action/before checkpoint and after checkpoint/before next item or finalization. Reuse real wire COMMIT-loss controls for checkpoint ambiguity. | Sleep-only interruption cannot prove the boundary crossed. Gates must be bounded, causally acknowledged and absent from production entry points/payloads. No production item failure probability is introduced. |
 
-## Proposed verification seams and controls
+## Approved verification seams and controls
 
-Existing seams remain accepted through spec 04. The new checkpoint operations,
-item gates and scenarios below require confirmation before writing their tests.
+Existing seams remain accepted through spec 04. The user explicitly approved the
+new checkpoint operations, item gates and scenarios before their tests were written.
 
 | Seam | Behavior covered | Real dependencies, controls and limitations |
 | --- | --- | --- |
@@ -190,11 +192,47 @@ verify only owned resources.
 
 ## Completion evidence and limitations
 
-Planning only: no application changes, new tests or fresh runtime verification were
-performed while generating this spec. Baseline evidence is linked above. Record
-actual commands, outcomes, final commit and limitations here after implementation.
+Implementation is present. Incremental real-service checks observed the failing
+submission, checkpoint and incomplete-completion contracts before implementation,
+then verified report and sequential batch execution, checkpoint ambiguity, process
+death/resumption and bounded supervision. Baseline evidence above remains historical.
+
+Final `python3 scripts/check-spec05.py` exited 0 on 2026-12-03 for owned project
+`queuekit-spec05-bc624bd0a6fb`: **113 passed in 263.96s**, pinned Ruff check/format,
+representative listing query plans and every spec 01–05 Compose journey passed.
+The composed report returned its mock URL with null progress. The `[A,B,C]` batch
+showed 33.33% through GET/list, then actual SIGKILL and automatic recovery; attempt
+2 began at index 1 (B) and completed with `{total_items:3,processed_items:3}`.
+Public Store history confirmed claim 1 `lease_expired`, claim 2 `completed`.
+Process tests separately verified uncheckpointed repetition, final-checkpoint
+replacement/exhaustion/reset, live checkpoint COMMIT-loss/rollback without action
+replay, DB pause and renewable/bounded drain. Store lock barriers verified expiry,
+completion interleavings and later-owner/new-cycle rejection. Existing default
+backoff/budget, HTTP/transport/priority and recovery regressions passed.
+
+The harness independently confirmed removal of its containers, volumes, network
+and unique image. The incremental project's containers, volumes and network were
+also independently confirmed absent; its shared development image tag was retained.
+An earlier snapshot passed 111 tests but failed Ruff on a test line-length issue;
+its owned cleanup passed. That issue was fixed before the final 113-test snapshot.
+Final host-source Ruff also passed; the final frozen image supplied runtime evidence.
+`git diff --check` passed. Source/comment-only documentation reconciliation followed;
+no application behavior changed after the final snapshot.
 
 Checkpointing permits repeated mock actions in the action/commit gap and cannot stop
 an already-started stale external effect. A later claim still costs an attempt even
 if all items were checkpointed. Historical per-attempt item progress and real provider
 idempotency remain outside scope. Spec 06 remains pending.
+
+Review scope: the production Store/Worker changes, new and modified behavioral
+tests, fault controls, composed demo and harness, plus affected design/user records.
+Spec review checked submission, progress, ownership/uncertainty, recovery/reset and
+exhaustion against criteria 1–10. Engineering review checked job-first lock order,
+post-lock time, COMMIT acknowledgement, token retention, supervision and test-control
+isolation. No new endpoint/schema/dependency or unrequested spec 06 behavior was added.
+The simple worker loop and Store operations retain existing module ownership;
+no generic handler engine or per-item orchestration was introduced.
+
+Verified implementation commit: `5716414` (`Implement spec 05 reports and resumable
+batches`) on `impl/spec-5`. The following evidence-only commit records this revision;
+it changes no runtime code or test behavior.

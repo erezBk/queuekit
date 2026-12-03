@@ -113,6 +113,10 @@ class Worker:
     async def action(self, job):
         if job.type == "email":
             return await self.email()
+        if job.type == "report":
+            await asyncio.sleep(random.uniform(3, 5))
+            await self.ready.wait()
+            return {"file_url": f"https://example.com/mock-reports/{uuid4()}"}
         if job.type != "webhook":
             raise RuntimeError("Unsupported claimed job type")
         await asyncio.sleep(random.uniform(1, 2))
@@ -121,6 +125,45 @@ class Worker:
         if not success:
             raise SimulatedFailure
         return {"status_code": 200}
+
+    async def batch_item(self, job, index):
+        """One simulated item action. Its durable checkpoint follows separately."""
+        await asyncio.sleep(0.2)
+
+    async def checkpoint(self, job, token, expected):
+        # Retain the returned action and expected prefix across uncertain writes.
+        # Only a serialized same-owner read can permit another write; this loop
+        # never calls the item action again.
+        until = min(self.deadline, time.monotonic() + self.settings.outage_wait)
+        may_write = True
+        while True:
+            try:
+                await self.bounded(self.ready.wait())
+                async with asyncio.timeout_at(min(until, self.deadline)):
+                    state = await (
+                        self.store.checkpoint(job.id, token, expected)
+                        if may_write
+                        else self.store.reconcile_checkpoint(job.id, token, expected)
+                    )
+                if state == "confirmed":
+                    return
+                if state == "lost":
+                    raise OwnershipLost
+                may_write = True
+            except psycopg.Error, TimeoutError, OSError:
+                may_write = False
+                self.pause_ownership()
+            if time.monotonic() + self.settings.retry_interval >= min(until, self.deadline):
+                raise OwnershipLost
+            await asyncio.sleep(self.settings.retry_interval)
+
+    async def batch(self, job, token):
+        total = len(job.payload["items"])
+        for index in range(job.progress["completed_items"], total):
+            await self.bounded(self.ready.wait())
+            await self.batch_item(job, index)
+            await self.checkpoint(job, token, index)
+        return {"total_items": total, "processed_items": total}
 
     async def finalize(self, job_id, token, result, *, failed=False):
         mutate = self.store.fail if failed else self.store.complete
@@ -156,7 +199,9 @@ class Worker:
         self.outage_deadline = None
         self.ready.set()
         heartbeat = asyncio.create_task(self.heartbeat(job_id, token))
-        action = asyncio.create_task(self.action(job))
+        action = asyncio.create_task(
+            self.batch(job, token) if job.type == "batch" else self.action(job)
+        )
         watchdog = asyncio.create_task(self.watch_lease())
         finalization = None
         try:

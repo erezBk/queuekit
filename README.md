@@ -1,10 +1,9 @@
 # QueueKit
 
 Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
-execution transport. Specs 01–04 implement immediate/scheduled mock email and webhook
+execution transport. Specs 01–05 implement immediate/scheduled mock email, webhook, report and batch
 jobs, durable idempotency, leased execution, exponential failure retry and guarded
-manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Later specs add reports/batches and
-operational health. There is no frontend.
+manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Spec 06 adds operational health. There is no frontend.
 
 ## Run
 
@@ -100,7 +99,7 @@ combine with AND; limit is 1–100 (default 20), offset is nonnegative (default 
 Unknown/repeated query keys and malformed values return 422. Pages sort by
 created_at DESC, id DESC independently of execution priority. They fetch one extra
 row without a total count; inserts/state changes can shift later offset pages.
-Report/batch filters are valid even though their submission remains unsupported.
+All four job types support submission, retrieval and filtering.
 
 Cancel takes an empty body and returns 200 after committing pending/scheduled to
 cancelled. Repeating it returns the original finished_at. Processing/completed/
@@ -111,14 +110,14 @@ A matching keyed submission still returns that cancelled job. No broker connecti
 is needed: stale or late prompts are acknowledged without execution. A 503 may
 mean cancellation committed: GET the current job; resending cancel is safe.
 
-## Verify specs 01–04
+## Verify specs 01–05
 
 ```sh
-python3 scripts/check-spec04.py
+python3 scripts/check-spec05.py
 ```
 
 This runs all regressions, lint/format, representative listing EXPLAIN plans and
-spec 01–04 Compose journeys, including killed-worker recovery, outage/drain safety,
+spec 01–05 Compose journeys, including killed-worker recovery, outage/drain safety,
 listing/cancellation while work waits and
 DB-only cancellation with RabbitMQ stopped. New HTTP/Store tests use an owned
 database per scenario. Cancellation tests force claim/scheduler winners and actual
@@ -262,13 +261,12 @@ and uncertain-write reconciliation lock that same job row and check ownership
 against a wall-clock sample taken after lock acquisition. Completion saves job and
 attempt outcome together. A local monotonic deadline conservatively bounds work.
 
-Email and webhook support immediate and future schedules. Report/batch submissions
-remain `422 unsupported_job_type`. Invalid fields/types/JSON/keys/UUIDs use the agreed
+All four types support immediate and future schedules. Invalid fields/types/JSON/keys/UUIDs use the agreed
 `422 validation_error` envelope. Strings must be valid Unicode without NUL, because
 PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
 or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
 
-Reports/batches, worker presence updates and diagnostic `/health` remain later work;
+Worker presence updates and diagnostic `/health` remain spec 06 work;
 these routes do not return placeholder success. Independent maintenance scans expired
 claims every 5s by default. Each transition locks and rechecks the scanned token and
 DB expiry, records `lease_expired` in matching history and schedules backoff or marks
@@ -281,3 +279,36 @@ support attempt history only; they are not current presence evidence.
 
 See [system design](docs/system-design.md), [assignment plan](docs/assignment-plan.md),
 [roadmap](docs/specs/README.md), [decisions](DECISIONS.md) and [AI usage](AI_USAGE.md).
+
+## Reports and resumable batches
+
+```sh
+curl -s http://localhost:8000/jobs -H 'Content-Type: application/json' \
+  -d '{"type":"report","payload":{"report_type":"sales","parameters":{}}}'
+curl -s http://localhost:8000/jobs -H 'Content-Type: application/json' \
+  -d '{"type":"batch","payload":{"items":["A","B","C"]}}'
+```
+
+A report waits 3–5 seconds and returns only `result.file_url`, under
+`https://example.com/mock-reports/`. This is a mock reference; no file is generated.
+Report progress stays null. A batch accepts 1–10 opaque JSON values in stable order,
+waits 0.2s per item, and commits each completed prefix before starting the next item.
+GET and list derive `progress.completed_items`, `total_items` and two-decimal `percent`;
+three items show 33.33%, 66.67% and 100%. Results stay null until completion, then
+contain `{"total_items":3,"processed_items":3}`.
+
+Automatic retry preserves checkpoints; manual retry with `expected_retry_cycle`
+resets them. The last checkpoint and completion are separate transactions: 100%
+can coexist with PROCESSING, SCHEDULED or FAILED. Another claim still costs an
+attempt even if it only finalizes. Exhaustion never infers success. Cancellation
+preserves the progress of waiting work. A crash between action and checkpoint may
+repeat that item. Uncertain checkpoint writes pause progression and use a fresh
+serialized same-owner read before retrying only the write; no exactly-once effect
+is claimed.
+
+The spec 05 harness includes a composed report and `[A,B,C]` demonstration: hold at
+33.33%, kill the owned worker, recover, then observe attempt 2 begin at B. Public
+Store inspection verifies `lease_expired` then `completed` history. Its process tests
+also reproduce action/checkpoint-gap repetition, full-checkpoint exhaustion/reset,
+wire COMMIT-loss/rollback, DB pause, and graceful/bounded batch drain. All gates and
+fault controls live in test entry points; production has no test-control endpoint.

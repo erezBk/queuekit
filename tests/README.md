@@ -130,3 +130,38 @@ native returned-message priority ordering is claimed.
 
 Final evidence: `check-spec04.py`, project `queuekit-spec04-84aff117891f`, exited 0;
 87 passed in 173.22s, Ruff, query plans, Compose and independent cleanup passed.
+
+## Spec 05 verification
+
+The user explicitly approved the expanded seams and controls before new tests.
+Run `python3 scripts/check-spec05.py` for the complete earlier regression suite,
+Ruff, query plans, composed report/batch demo and independently confirmed cleanup.
+
+- HTTP/real roles: immediate and scheduled reports/batches, mixed opaque JSON values,
+  one/ten-item bounds, validation before replay, order/content conflicts, current
+  replay, intermediate GET/list progress and successful results.
+- Public Store/PostgreSQL: expected one-step advancement, same-owner duplicate
+  confirmation, bounds/type/invariant rejection, 33.33/66.67 rounding, incomplete
+  completion rejection, summary derivation, expiry/recovery/renewal/completion
+  serialization, cancelled prefixes, full-prefix budget exhaustion and manual reset.
+- Real wire faults: original checkpoint COMMIT remains in flight after its reply
+  is lost; locked reconciliation waits for commit or rollback. Later tokens/cycles
+  cannot confirm the uncertain caller. The optional query selector keeps a single
+  checkpoint fault separate from real heartbeat/claim traffic; its trigger is
+  removed after the controlled transaction resolves.
+- Real process gates: `batch_worker.py` reports job/cycle/attempt/item-index/phase,
+  waits for bounded external release and acknowledges readiness before proceeding.
+  Gates before action, after action and after checkpoint demonstrate actual death,
+  possible repetition, skipped committed prefixes, finalization-only replacement,
+  exhausted 100% progress/reset, live COMMIT-loss reconciliation without action
+  replay, DB pause, renewable drain and bounded abandonment. Repeated values are
+  distinguished by their positions. `file_batch_worker.py` supplies the disposable
+  Compose counterpart; no controls are accepted through production endpoints/payloads.
+
+Short settings in controlled process cases: lease 3s, heartbeat .3s, DB .5s,
+margin .2s, retry/poll .1s, retry base .5s, drain 6s (or .5s for abandonment).
+The composed partial-prefix demonstration uses lease 6s, heartbeat 1s, DB 1s,
+margin .2s and retry .1s; production defaults stay unchanged. The default three-claim
+budget remains separately checked; the exhausted final-prefix process scenario uses
+an explicitly stored one-claim budget. Coverage is finite and makes no exactly-once,
+provider-effect, exhaustive interleaving, HA or throughput claim.
