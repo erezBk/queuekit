@@ -54,7 +54,12 @@ def test_health_counts_prompt_copies_excludes_reservations_and_retains_capacity(
 
     async def scenario():
         settings = Settings(queue=f"queuekit.health.{uuid4().hex}")
-        env = dict(os.environ, QUEUEKIT_QUEUE=settings.queue)
+        env = dict(
+            os.environ,
+            QUEUEKIT_QUEUE=settings.queue,
+            QUEUEKIT_PRESENCE_INTERVAL="10",
+            QUEUEKIT_PRESENCE_STALE_SECONDS="30",
+        )
         worker = uuid4()
         await Store().report_presence(worker, "busy")
         async with Broker(settings) as broker:

@@ -581,3 +581,11 @@ credentials. Server/client/service output remains separately documented. The com
 owned harness reuses prior regressions and adds health/modes/staleness/restart/log
 checks with cleanup on success/failure. No CI provider, maintenance-progress proof,
 HA, performance guarantee, retention, DLQ, aging or PENDING repair is added.
+
+Presence ordering also covers uncertain server completion: confirm a DB wall-time
+sample before sending the UPSERT, then update only if that sample is newer than
+the stored last_seen_at. Closing a socket alone does not prove server rollback.
+This prevents a delayed busy report from replacing a newer idle/draining report
+without a new column or migration. The extra read costs one round trip. As with
+leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
+correction is not a separate operational feature in this assignment.

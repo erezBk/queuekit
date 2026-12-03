@@ -25,9 +25,9 @@ Authoritative sources:
   tests, Ruff, query plans, spec 01–05 Compose journeys and independently verified
   owned cleanup. These are historical results, not checks rerun for this draft.
 
-Current code registers each process identity with INSERT ON CONFLICT DO NOTHING;
+At the draft baseline, code registered each process identity with INSERT ON CONFLICT DO NOTHING;
 repeated registration probes DB availability but does not refresh presence. Attempts
-reference retained worker rows. GET /health/live exists; GET /health does not.
+reference retained worker rows. GET /health/live existed; GET /health did not.
 The shared formatter emits level/module/message JSON for worker/maintenance, with
 context embedded in strings; API logging needs consistent configuration. Existing
 Broker entry declares the queue and must not be reused unchanged for a read-only
@@ -234,9 +234,9 @@ jobs/key binding, then independently confirm removal of only owned resources.
 
 ## Completion evidence and limitations
 
-Not implemented or verified for spec 06. No runtime/tests/dependencies changed in
-this drafting turn; prior milestone evidence remains historical. Acceptance requires
-fresh results, review, documentation reconciliation and a recorded final revision.
+Implementation is recorded at `31d1e05`; approved targeted presence, health and
+process-log checks passed. Final fresh full-suite/Compose results are pending.
+Prior milestone evidence remains historical; it is not substituted for this gate.
 Known limitations remain: stale reported presence, independent observation times,
 unbounded retained history, single-node dependencies, no maintenance progress proof,
 no exactly-once external effects and deferred PENDING prompt-loss repair.
@@ -276,3 +276,11 @@ structured role_failed/error_type events while retaining lifecycle checks.
 Verification seams are the approved HTTP/process, Store/PostgreSQL, RabbitMQ and
 real process-output interfaces. New test-only faults lose actual authenticated SQL
 replies or lock the real table/worker row. No production fault endpoint is added.
+
+Presence ordering also covers uncertain server completion: confirm a DB wall-time
+sample before sending the UPSERT, then update only if that sample is newer than
+the stored last_seen_at. Closing a socket alone does not prove server rollback.
+This prevents a delayed busy report from replacing a newer idle/draining report
+without a new column or migration. The extra read costs one round trip. As with
+leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
+correction is not a separate operational feature in this assignment.

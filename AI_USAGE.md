@@ -281,3 +281,12 @@ omit raw messages/source/locals; earlier free-text fault assertions were updated
 role_failed/error_type events while retaining process exit and lifecycle assertions.
 Pinned Ruff corrected formatting. Full final evidence and any harness corrections
 are recorded in spec 06; targeted passes alone are not completion evidence.
+
+Further review reproduced a real late-write bug: a BEFORE INSERT advisory-lock gate
+let an uncertain busy report commit after a newer draining report. The failing test
+observed busy overwrite draining. Presence now confirms DB time before issuing its
+write and conditionally accepts only newer timestamps. This retains the existing
+schema and protects mode ordering after socket closure. The owned Compose restart
+also exposed that Docker can remap an ephemeral host port on restart; the harness
+now rediscovers the API port. The earlier full snapshot passed its tests but failed
+that restart check, and independently cleaned up; it is not final completion evidence.

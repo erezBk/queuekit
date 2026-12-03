@@ -136,3 +136,53 @@ def test_idle_shutdown_best_effort_reports_draining_without_waiting_for_stalenes
             assert any(e["event"] == "worker_mode" and e["state"] == "draining" for e in events)
 
     asyncio.run(scenario())
+
+
+def test_late_uncertain_presence_cannot_overwrite_newer_mode(isolated_database):
+    import psycopg
+    from psycopg import sql
+
+    async def scenario():
+        store = Store(Settings(db_timeout=0.2))
+        worker = uuid4()
+        lock_id = uuid4().int % (2**62)
+        await store.report_presence(worker, "idle")
+        async with await psycopg.AsyncConnection.connect(autocommit=True) as control:
+            await control.execute("SELECT pg_advisory_lock(%s)", (lock_id,))
+            await control.execute(
+                sql.SQL("""
+                CREATE FUNCTION hold_presence() RETURNS trigger LANGUAGE plpgsql AS $fn$
+                BEGIN
+                    IF NEW.mode='busy' THEN PERFORM pg_advisory_xact_lock({}); END IF;
+                    RETURN NEW;
+                END $fn$;
+                CREATE TRIGGER hold_presence BEFORE INSERT ON workers
+                FOR EACH ROW EXECUTE FUNCTION hold_presence();
+            """).format(sql.Literal(lock_id))
+            )
+            try:
+                try:
+                    await store.report_presence(worker, "busy")
+                except TimeoutError:
+                    pass
+                else:
+                    raise AssertionError("The controlled late report did not time out")
+                await store.report_presence(worker, "draining")
+                assert await store.worker_counts() == {"idle": 0, "busy": 0, "draining": 1}
+            finally:
+                await control.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
+            # Let the abandoned server-side statement finish after the newer report.
+            async with asyncio.timeout(3):
+                while True:
+                    row = await (
+                        await control.execute("""
+                        SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+                        AND pid<>pg_backend_pid() AND state='active'
+                    """)
+                    ).fetchone()
+                    if row[0] == 0:
+                        break
+                    await asyncio.sleep(0.02)
+            assert await store.worker_counts() == {"idle": 0, "busy": 0, "draining": 1}
+
+    asyncio.run(scenario())

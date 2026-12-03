@@ -343,7 +343,8 @@ with unknown sections and `probe_cleanup`. Database connections are read-only wi
 1s SQL/lock limits and 2s connection timeout. Broker connection/passive inspection
 has a 2s budget, queue inspection 1s, close 1s, all within the parent deadline.
 A missing queue is `queue_missing` and is never created by health. Other section
-reasons are `probe_timeout` or `probe_failed`. Top-level reasons are
+reasons are `probe_timeout`, `probe_failed` or `database_unavailable` for
+DB-dependent statistics that could not run. Top-level reasons are
 `database_unavailable`, `broker_unavailable`, `workers_unavailable`, `no_active_workers`,
 `job_counts_unavailable`, `queue_depth_unavailable`, `outbox_count_unavailable`.
 
@@ -367,3 +368,11 @@ retained-volume restart and three-role JSON checks to all earlier journeys. Test
 wire stalls verify repeated concurrent calls finish below a six-second test tolerance,
 share one probe connection and release it before healthy recovery. These are finite
 local checks, not a production latency or resource-capacity guarantee.
+
+Presence ordering also covers uncertain server completion: confirm a DB wall-time
+sample before sending the UPSERT, then update only if that sample is newer than
+the stored last_seen_at. Closing a socket alone does not prove server rollback.
+This prevents a delayed busy report from replacing a newer idle/draining report
+without a new column or migration. The extra read costs one round trip. As with
+leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
+correction is not a separate operational feature in this assignment.

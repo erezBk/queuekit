@@ -224,15 +224,24 @@ class Store:
                     connect_timeout=max(1, int(self.settings.db_timeout)),
                     options="-c statement_timeout=3000 -c lock_timeout=3000 -c timezone=UTC",
                 )
-                operation = asyncio.create_task(
-                    conn.execute(
+
+                async def report():
+                    # Confirm DB time before issuing the write. A timed-out write
+                    # may still finish on the server; its older timestamp cannot
+                    # overwrite a later report, even after this socket is closed.
+                    observed = (await (await conn.execute("SELECT clock_timestamp()")).fetchone())[
+                        0
+                    ]
+                    await conn.execute(
                         """INSERT INTO workers (id,started_at,last_seen_at,mode,current_job_id)
-                    VALUES (%s,clock_timestamp(),clock_timestamp(),%s,%s)
-                    ON CONFLICT (id) DO UPDATE SET last_seen_at=clock_timestamp(),
-                    mode=EXCLUDED.mode,current_job_id=EXCLUDED.current_job_id""",
-                        (worker_id, mode, current_job_id),
+                        VALUES (%s,%s,%s,%s,%s)
+                        ON CONFLICT (id) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at,
+                        mode=EXCLUDED.mode,current_job_id=EXCLUDED.current_job_id
+                        WHERE workers.last_seen_at < EXCLUDED.last_seen_at""",
+                        (worker_id, observed, observed, mode, current_job_id),
                     )
-                )
+
+                operation = asyncio.create_task(report())
                 await asyncio.wait((operation,))
                 operation.result()
         finally:

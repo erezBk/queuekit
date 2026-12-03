@@ -63,6 +63,10 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
 
     base = None
 
+    def refresh_api():
+        nonlocal base
+        base = "http://" + compose("port", "api", "8000", capture=True)
+
     def http(path, body=None, key=None, raw=None):
         headers = {"Content-Type": "application/json"}
         if key:
@@ -141,7 +145,7 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
         compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "check", ".")
         compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "format", "--check", ".")
         compose("up", "-d", "--wait", "--wait-timeout", "180", "api", "worker", "maintenance")
-        base = "http://" + compose("port", "api", "8000", capture=True)
+        refresh_api()
         until = time.monotonic() + 15
         while True:
             try:
@@ -204,7 +208,7 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
         if spec06:
             from spec06_demo import run
 
-            run(compose, http)
+            run(compose, http, refresh_api)
 
         compose("stop", "-t", "10", "postgres", "rabbitmq")
         assert http("/health/live")[:2] == (200, {"status": "alive"})

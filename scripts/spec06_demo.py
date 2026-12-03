@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 
-def run(compose, http):
+def run(compose, http, refresh_api):
     def health(state, fresh=None, seconds=20):
         until = time.monotonic() + seconds
         while True:
@@ -52,11 +52,12 @@ def run(compose, http):
     print("PASS contextual JSON application events across all roles", flush=True)
 
     before = http(f"/jobs/{job['id']}")[1]
-    # Keep containers/port mapping and both volumes; restart every runtime role/dependency.
+    # Keep both volumes; restart every runtime role/dependency and rediscover the host port.
     compose("stop", "-t", "20", "api", "worker", "maintenance")
     compose("restart", "postgres", "rabbitmq")
     compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres", "rabbitmq")
     compose("up", "-d", "--wait", "--wait-timeout", "180", "api", "worker", "maintenance")
+    refresh_api()
     health("healthy")
     assert http(f"/jobs/{job['id']}")[1] == before
     assert http("/jobs", body, "spec06-retained")[:2] == (200, before)

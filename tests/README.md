@@ -189,3 +189,9 @@ as the container probe.
 These finite checks do not prove arbitrary OS scheduling latency, all partitions,
 production scale/HA, handler or maintenance progress, exactly-once external effects,
 or retained-history storage bounds. Final executed results belong to spec 06.
+
+A real BEFORE INSERT advisory-lock gate separately holds an uncertain busy report
+before it locks the worker row. A newer draining report commits first, then the old
+statement is released: public worker counts must remain draining. This test failed
+before DB-time ordering protection was added. Presence stores a confirmed DB sample
+before issuing the write and rejects older samples on conflict.
