@@ -68,6 +68,20 @@ large speculative implementation prescriptions while keeping total scope visible
 Do not turn every open question into another spec: resolve it in the milestone
 that first depends on it, recording consequential decisions in existing topic docs.
 
+## Agreed handoff cycle
+
+Keep this complete roadmap, but prepare detailed specs sequentially. Implement and
+verify spec 00 before writing spec 01; repeat for each subsequent milestone.
+Each milestone closes with acceptance evidence, code/design reconciliation,
+remaining limitations and a commit. Draft the next spec from that verified baseline
+plus authoritative design/API contracts. Existing code does not override agreed
+requirements; surface discrepancies. Review future milestones and shared invariants
+at every step to avoid local decisions that obstruct later work.
+
+A fresh session may implement each spec. Preparing the next spec may happen after
+verification in the same session or in a fresh planning session, using recorded
+commands, outcomes and commit identity. Test seams still require confirmation.
+
 ## Proposed verification direction — not yet confirmed
 
 Primary seam: public HTTP API against real PostgreSQL and RabbitMQ with real API,
