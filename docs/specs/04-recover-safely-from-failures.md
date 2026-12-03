@@ -1,8 +1,8 @@
 # Spec 04 — Recover safely from failures
 
-Status: draft for review, generated 2026-12-03 from implemented spec 03.
-D1–D6 and the expanded verification controls below are recommendations, not
-accepted decisions. No application or test implementation is authorized by this draft.
+Status: implementation authorized by the user’s direct request on 2026-12-03,
+including D1–D6 and the proposed real-service verification scope. This supersedes
+the original draft’s review-only restriction. Completion evidence follows below.
 
 ## Outcome and baseline
 
@@ -26,11 +26,11 @@ Sources of authority:
   [queue responsibility](../design-questions/01-job-source-of-truth.md) and
   [open register](../open-design-questions.md): dispositions and uncertain writes.
 
-Store already implements job-first locking, post-lock clock_timestamp(), conditional
+At the spec 03 baseline, Store implements job-first locking, post-lock clock_timestamp(), conditional
 claim/renew/complete/fail, serialized reconciliation and attempt history. Worker
 already uses all-async execution, an independent lease watchdog, monotonic budgets,
-idle-only receive and bounded finalization. Maintenance supervises independent
-publisher/scheduler loops; expired-lease recovery is absent. Runtime already provides
+idle-only receive and bounded finalization. Baseline maintenance supervises independent
+publisher/scheduler loops; this milestone adds expired-lease recovery. Runtime already provides
 signal handling and bounded drain. Extend these boundaries rather than replacing
 them with a generic workflow engine.
 
@@ -129,8 +129,8 @@ batch execution. Do not scale maintenance replicas as part of this milestone.
 
 ## Proposed implementation decisions
 
-All rows await review. Existing agreed timing and safety requirements above remain
-binding regardless of which implementation recommendation is selected.
+D1–D6 are implemented under the user’s implementation request. The alternatives
+below retain their original design rationale.
 
 | ID | Recommendation and reason | Alternative / cost |
 | --- | --- | --- |
@@ -144,7 +144,7 @@ binding regardless of which implementation recommendation is selected.
 ## Proposed verification seams and controls
 
 Prior seams remain accepted through spec 03; the expanded scenarios/controls below
-await confirmation before new tests are written.
+were authorized with the implementation request.
 
 | Seam | Behavior and evidence | Determinism and gaps |
 | --- | --- | --- |
@@ -160,8 +160,7 @@ real DB expiry/lock/fault cases must not substitute a mocked Store or fake commi
 Do not implement speculative batch checkpoint tests before spec 05.
 
 Deliver `python3 scripts/check-spec04.py`, extending the existing fresh Docker/Compose
-harness with spec 01–03 regressions, Ruff and the new controlled journeys. It does
-not exist yet. No CI platform is requested; a future Docker-capable runner should
+harness with spec 01–03 regressions, Ruff and the new controlled journeys. It extends the owned-resource harness. No CI platform is requested; a future Docker-capable runner should
 invoke this same owned-resource command.
 
 ## Implementation sequence
@@ -201,9 +200,40 @@ Clean only owned processes/databases/queues/volumes/images and independently ver
 
 ## Completion evidence and limitations
 
-Planning only. No new application code/tests, fresh runtime verification or completion
-claim accompanies this draft. Implementation requires review of D1–D6 and confirmation
-of the expanded verification scope. Batch checkpoint behavior remains for spec 05.
+Implemented and verified on 2026-12-03. The final
+`python3 scripts/check-spec04.py` exited 0 for owned project
+`queuekit-spec04-84aff117891f`:
+
+- **87 tests passed in 173.22s**, including all spec 01–03 regressions, production
+  Store recovery/backoff/exhaustion/history/concurrency/stale-token checks, actual
+  renewal/recovery COMMIT-reply loss with commit/rollback, and controlled real
+  worker/maintenance/HTTP/DB/broker failure/drain journeys.
+- The action gate explicitly remained blocked during observed DB loss, then crossed
+  only after restored conditional ownership confirmation. Long loss abandoned local
+  execution without terminating idle reconnect; maintenance later recovered it.
+- Repeated controlled deaths exhausted three charged attempts; guarded manual retry
+  granted one new cycle. Healthy held actions survived beyond a lease duration.
+  Graceful drain completed with renewals; bound-exceeded drain left recovery work.
+- A real outbox-row lock held marking while a confirmed prompt was received; killing
+  maintenance retained the intent. Restart plus transport restoration produced two
+  prompts but only one charged attempt. Unexpected heartbeat/recovery invariant
+  faults produced nonzero role exits, without fabricated outcomes.
+- Pinned Ruff check/format and existing listing query-plan probe passed. Separate
+  host-source pinned Ruff checks also passed after the final Compose-only adjustment.
+- Compose journeys covered all earlier milestones plus active action completion
+  with RabbitMQ stopped, maintenance startup/restart without RabbitMQ readiness,
+  DB-only recovery/scheduling during broker loss and completion after restoration.
+  Dependency-free liveness, safe 503 guidance and failed-migration startup gating passed.
+- Harness cleanup independently confirmed no owned containers, volumes, network or
+  verification image remained. Incremental project `queuekit-spec04-dev` was also
+  removed and independently checked. No ordinary development volumes were removed.
+
+Evidence is finite: Store COMMIT ambiguity and worker wire-outage controls exercise
+separate scenarios, not an exhaustive combined fault/partition/clock-jump matrix.
+The pre-handler gate is before the mock action; no real provider effect is tested.
+Recovery timestamps prove durable transition time, not when execution stopped.
+Batch execution/checkpoint races remain spec 05; presence/diagnostic health remain
+spec 06. No throughput/HA or exactly-once execution claim follows from these checks.
 
 Accepted limits remain: possible external overlap/duplicate effects, committed claims
 charged before handler execution, outage/load-dependent recovery latency, a single

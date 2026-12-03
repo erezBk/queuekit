@@ -485,3 +485,39 @@ accepted on 2026-12-03. These supersede earlier planning-only scope statements.
   adding production controls or claiming global concurrent completion ordering.
 - Offset cost, unbounded payload bytes, native returned-message priority exceptions,
   finite fault coverage and absent expired-lease recovery remain explicit limits.
+
+## Spec 04 — safe failure recovery (2026-12-03)
+
+The user’s direct implementation request authorizes D1–D6 and the specified real
+HTTP/Store/wire/Broker/process controls, superseding the earlier draft-only handoff.
+
+- Scan up to 20 expired claims ordered by expiry/id every configurable 5s. Each
+  scanned token is a hint; recover each in its own job-locked transaction with a
+  post-lock DB clock sample. Recheck status, token and expiry; stale scans cannot
+  recover a renewed/replaced owner. Separate transactions limit lock duration at
+  the cost of extra round trips and possible revisits under load.
+- Share only failure outcome persistence/backoff with owner failure; retain separate
+  ownership predicates. Atomically finalize the exact unresolved job/cycle/attempt
+  as lease_expired and clear ownership. Preserve charged attempts, original input,
+  checkpoint, stored budget and started_at. Missing history rolls back and fails
+  maintenance visibly. Recovery creates no intent; only the due scheduler does.
+- Maintenance startup requires PostgreSQL/migrations, without a RabbitMQ readiness
+  dependency. Publisher, scheduler and recovery run as independent supervised tasks. Expected
+  dependency errors retry; unexpected task failures cancel siblings and fail the
+  role. Keep one maintenance replica; no progress-health or HA claim.
+- An uncertain renewal clears local readiness and retains its last confirmed lease
+  deadline. Reconcile under a fresh job lock with the original token before resuming;
+  a connectivity probe cannot authorize work. The outage bound begins at the first
+  observed failure, never resets on unsuccessful probes, and is capped by the
+  confirmed local lease. Idle reconnection remains unbounded in duration.
+- Monotonic budgets begin before ownership-granting calls; lock/response/commit
+  delay consumes the budget. Startup now requires heartbeat + DB timeout to leave
+  the lease safety margin. Shortened tests shorten associated timeouts too.
+- Await failed heartbeat tasks so unexpected exceptions remain visible. Independent
+  local supervision cancels abandoned actions and finalization. Signal drain resolves
+  already-started claims and permits active conditional completion with renewals;
+  bound expiry leaves the charged unresolved claim for recovery. Recheck stop after
+  the DB probe before initiating receive.
+- No schema/dependency/public endpoint changes. Recovery cannot undo external side
+  effects or prove execution stopped at expiry. Retain duplicate-effect, native
+  returned-message priority, single-maintenance and deferred PENDING-repair limits.

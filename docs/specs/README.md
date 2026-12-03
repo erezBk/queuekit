@@ -1,11 +1,10 @@
 # Implementation spec roadmap
 
-Status: six behavioral milestones accepted, with an environment-readiness milestone
-added first at the user's request. Specs 00–03 are implemented and verified. Spec 03
-D1–D5 and HTTP/Store/wire-fault/Broker/process controls were explicitly confirmed on
-2026-12-03; 69 tests, Ruff, query plans and composed journeys passed, with final
-evidence in its spec. Later
-implementation remains unauthorized. [Spec 04](04-recover-safely-from-failures.md) is now drafted for review; its D1–D6 and expanded verification controls are not yet accepted.
+Status: six behavioral milestones accepted, plus environment readiness. Specs 00–04
+are implemented and verified. The user’s 2026-12-03 implementation request authorized
+spec 04 D1–D6 and expanded controls. Its fresh harness passed 87 tests, Ruff, query
+plans, Compose journeys and independently confirmed cleanup; see its completion
+evidence. Specs 05–06 remain future work, without implementation authorization.
 
 ## Purpose and authority
 

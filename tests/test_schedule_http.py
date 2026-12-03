@@ -116,6 +116,7 @@ def test_webhook_drain_preserves_lease_and_never_fabricates_failure_on_cancellat
         QUEUEKIT_QUEUE=queue,
         QUEUEKIT_DRAIN_SECONDS=drain,
         QUEUEKIT_LEASE_SECONDS="1.4",
+        QUEUEKIT_DB_TIMEOUT=".5",
         QUEUEKIT_HEARTBEAT_SECONDS="0.25",
         QUEUEKIT_LEASE_MARGIN="0.1",
     )

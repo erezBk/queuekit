@@ -32,6 +32,7 @@ class Worker:
         self.id = uuid4()
         self.deadline = 0
         self.ready = asyncio.Event()
+        self.outage_deadline = None
 
     def establish(self, started, ttl):
         self.deadline = started + min(ttl, self.settings.lease_seconds) - self.settings.lease_margin
@@ -58,35 +59,49 @@ class Worker:
                     raise
                 await asyncio.sleep(self.settings.retry_interval)
 
+    def pause_ownership(self):
+        self.ready.clear()
+        if self.outage_deadline is None:
+            log.warning("ownership_paused worker_id=%s", self.id)
+            self.outage_deadline = min(self.deadline, time.monotonic() + self.settings.outage_wait)
+
     async def heartbeat(self, job_id, token):
         while True:
             await self.bounded(asyncio.sleep(self.settings.heartbeat_seconds))
-            until = min(self.deadline, time.monotonic() + self.settings.outage_wait)
-            while True:
-                try:
+            try:
+                if not self.ready.is_set():
+                    claim = await self.resolve(job_id, token, self.outage_deadline)
+                    if claim.kind != "owned":
+                        raise OwnershipLost
+                else:
                     started = time.monotonic()
-                    async with asyncio.timeout_at(until):
-                        ttl = await self.store.renew(job_id, token)
+                    ttl = await self.bounded(self.store.renew(job_id, token))
                     if ttl is None:
                         raise OwnershipLost
                     self.establish(started, ttl)
-                    self.ready.set()
-                    break
-                except OwnershipLost:
-                    raise
+                self.outage_deadline = None
+                self.ready.set()
+            except psycopg.Error, TimeoutError, OSError:
+                self.pause_ownership()
+                # Never renew blindly after an ambiguous renewal. A fresh locked
+                # read serializes with the original transaction before resuming.
+                try:
+                    claim = await self.resolve(job_id, token, self.outage_deadline)
                 except psycopg.Error, TimeoutError, OSError:
-                    self.ready.clear()
-                    if time.monotonic() + self.settings.retry_interval >= until:
-                        raise OwnershipLost from None
-                    await asyncio.sleep(self.settings.retry_interval)
+                    raise OwnershipLost from None
+                if claim.kind != "owned":
+                    raise OwnershipLost from None
+                self.outage_deadline = None
+                self.ready.set()
 
     async def watch_lease(self):
         # Driver cancellation can itself require cleanup. This independent task
         # stops local progression at the lease budget even while DB cleanup waits.
         while True:
-            await asyncio.sleep(max(0, self.deadline - time.monotonic()))
-            if time.monotonic() >= self.deadline:
+            deadline = min(self.deadline, self.outage_deadline or float("inf"))
+            if time.monotonic() >= deadline:
                 raise OwnershipLost
+            await asyncio.sleep(min(self.settings.retry_interval, deadline - time.monotonic()))
 
     async def email(self):
         await asyncio.sleep(
@@ -131,12 +146,14 @@ class Worker:
             except psycopg.Error, TimeoutError, OSError:
                 # Until reconciliation succeeds, never issue another write or action.
                 may_write = False
+                self.pause_ownership()
             if time.monotonic() + self.settings.retry_interval >= min(until, self.deadline):
                 return False
             await asyncio.sleep(self.settings.retry_interval)
 
     async def execute(self, job, token):
         job_id = job.id
+        self.outage_deadline = None
         self.ready.set()
         heartbeat = asyncio.create_task(self.heartbeat(job_id, token))
         action = asyncio.create_task(self.action(job))
@@ -146,7 +163,11 @@ class Worker:
             done, _ = await asyncio.wait(
                 (action, heartbeat, watchdog), return_when=asyncio.FIRST_COMPLETED
             )
-            if heartbeat in done or watchdog in done or time.monotonic() >= self.deadline:
+            for task in (heartbeat, watchdog):
+                if task in done:
+                    await task  # Propagate unexpected faults, including heartbeat errors.
+                    raise RuntimeError("Lease supervision exited unexpectedly")
+            if time.monotonic() >= self.deadline:
                 raise OwnershipLost
             failed = False
             try:
@@ -157,8 +178,10 @@ class Worker:
             done, _ = await asyncio.wait(
                 (finalization, heartbeat, watchdog), return_when=asyncio.FIRST_COMPLETED
             )
-            if heartbeat in done or watchdog in done:
-                raise OwnershipLost
+            for task in (heartbeat, watchdog):
+                if task in done:
+                    await task
+                    raise RuntimeError("Lease supervision exited unexpectedly")
             if await finalization:
                 log.info(
                     "outcome_recorded worker_id=%s job_id=%s token=%s failed=%s",
@@ -201,6 +224,8 @@ class Worker:
                 raise RuntimeError("Pending job has exhausted stored budget")
             if time.monotonic() >= until:
                 raise TimeoutError("Claim reconciliation bound reached")
+            if self.stop.is_set():
+                return  # Unresolved delivery returns when transport closes.
             # Only a serialized, confirmed pending state permits a fresh token/claim.
         if claim.kind == "owned":
             await self.bounded(broker.acknowledge(message))
@@ -220,6 +245,8 @@ class Worker:
                     while not self.stop.is_set() and not broker.connection.is_closed:
                         # Probe DB before each receive. An observed DB outage pauses receives.
                         await self.store.register_worker(self.id)
+                        if self.stop.is_set():
+                            break
                         message = await broker.receive()
                         if message is None:
                             await pause(self.stop, self.settings.retry_interval)

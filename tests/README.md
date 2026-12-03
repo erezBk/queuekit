@@ -102,3 +102,31 @@ priority, age and stable intent-ID ties before a small selection limit.
 `check-spec03.py` adds query-plan output and composed listing/cancel/broker-outage
 journeys to all spec 01/02 checks; full priority evidence stays in the controlled
 Broker/process scenarios. Fault coverage is finite; recovery remains spec 04.
+
+## Spec 04 verification
+
+The direct implementation request authorizes the spec’s additional controls.
+`test_recovery.py` exercises production Store recovery against PostgreSQL: exact
+history/backoff, charged-budget exhaustion, repeated/concurrent calls, stale tokens,
+old-owner write rejection, invariant rollback and actual row-lock barriers. The new
+wire cases in `test_uncertainty.py` drop real renewal/recovery COMMIT replies while
+the original transaction remains blocked, then confirm committed/rolled-back state
+under a fresh lock before any retry. These are finite faults, not exhaustive partitions.
+
+`test_recovery_process.py` uses real HTTP/worker/maintenance/DB/broker processes,
+owned queues/databases and test-only action gates. It verifies acknowledged-claim
+worker death, successful retry, repeated-death exhaustion/manual retry, long healthy
+renewal, graceful/bound-exceeded drain, short/long DB interruption and visible
+unexpected heartbeat/maintenance failure. The DB gate forwards real wire bytes;
+production Store/Broker are never mocked. `faulty_worker.py` injects only an
+unexpected heartbeat exception. Compose’s `file_gated_worker.py` gates only an action
+inside its owned disposable container; no production payload/runtime switches.
+
+`python3 scripts/check-spec04.py` includes all regressions, pinned Ruff, query plans
+and Compose broker interruption/recovery journeys. It independently checks absence
+of owned containers, volumes, networks and image after cleanup. No HA, throughput,
+exactly-once external effects, exhaustive cancellation/partition race matrix or
+native returned-message priority ordering is claimed.
+
+Final evidence: `check-spec04.py`, project `queuekit-spec04-84aff117891f`, exited 0;
+87 passed in 173.22s, Ruff, query plans, Compose and independent cleanup passed.

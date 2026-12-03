@@ -17,10 +17,11 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main(*, spec02=False, spec03=False):
+def main(*, spec02=False, spec03=False, spec04=False):
+    spec03 = spec03 or spec04
     spec02 = spec02 or spec03
     token = uuid4().hex[:12]
-    milestone = "03" if spec03 else "02" if spec02 else "01"
+    milestone = "04" if spec04 else "03" if spec03 else "02" if spec02 else "01"
     project = f"queuekit-spec{milestone}-{token}"
     env = dict(
         os.environ,
@@ -119,7 +120,7 @@ def main(*, spec02=False, spec03=False):
             "-q",
             "-p",
             "no:cacheprovider",
-            timeout=240,
+            timeout=360,
         )
         compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "check", ".")
         compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "format", "--check", ".")
@@ -171,6 +172,11 @@ def main(*, spec02=False, spec03=False):
             )
             run(compose, http)
 
+        if spec04:
+            from spec04_demo import run
+
+            run(compose, http)
+
         compose("stop", "-t", "10", "postgres", "rabbitmq")
         assert http("/health/live")[:2] == (200, {"status": "alive"})
         status, response, _ = http("/jobs", body, "spec01-db-outage")
@@ -211,6 +217,31 @@ def main(*, spec02=False, spec03=False):
             timeout=30,
             stdout=subprocess.DEVNULL,
         )
+        for kind in ("container", "volume", "network"):
+            result = subprocess.run(
+                [
+                    "docker",
+                    kind,
+                    "ls",
+                    "-q",
+                    "--filter",
+                    f"label=com.docker.compose.project={project}",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert not result.stdout.strip(), f"Owned {kind} survived cleanup: {result.stdout}"
+        result = subprocess.run(
+            ["docker", "image", "ls", "-q", env["QUEUEKIT_IMAGE"]],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert not result.stdout.strip(), "Owned verification image survived cleanup"
+        print("PASS independently confirmed owned resource cleanup", flush=True)
 
 
 if __name__ == "__main__":

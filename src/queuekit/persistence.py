@@ -114,6 +114,27 @@ class Store:
                     promoted += 1
         return promoted
 
+    async def expired_claims(self, limit=20):
+        """A bounded hint only: every candidate must be locked and rechecked."""
+        async with self.connection() as conn:
+            return await (
+                await conn.execute(
+                    """SELECT id,ownership_token FROM jobs WHERE status='processing'
+                AND lease_expires_at<=statement_timestamp()
+                ORDER BY lease_expires_at,id LIMIT %s""",
+                    (limit,),
+                )
+            ).fetchall()
+
+    async def recover(self, job_id, token):
+        async with self.connection() as conn:
+            row, now = await self._locked(conn, job_id)
+            if self._claim_state(row, now, token).kind != "expired":
+                return False
+            error = {"code": "lease_expired", "message": "Worker lease expired."}
+            await self._record_failure(conn, row, now, token, error, "lease_expired")
+        return True
+
     async def _existing(self, conn, submission, key):
         row = await (
             await conn.execute(
@@ -296,32 +317,34 @@ class Store:
             row, now = await self._locked(conn, job_id)
             if self._claim_state(row, now, token).kind != "owned":
                 return False
-            exhausted = row["attempts"] == row["max_attempts"]
-            available = (
-                row["available_at"]
-                if exhausted
-                else self.settings.retry_deadline(now, row["attempts"])
-            )
-            cursor = await conn.execute(
-                """UPDATE job_attempts SET outcome='failed',error=%s,outcome_recorded_at=%s
-                WHERE ownership_token=%s AND job_id=%s AND retry_cycle=%s
-                AND attempt_number=%s AND outcome IS NULL""",
-                (Jsonb(error), now, token, job_id, row["retry_cycle"], row["attempts"]),
-            )
-            if cursor.rowcount != 1:
-                raise RuntimeError("Owned job has no unresolved matching attempt")
-            await conn.execute(
-                """UPDATE jobs SET status=%s,error=%s,result=NULL,finished_at=%s,
-                available_at=%s,ownership_token=NULL,lease_expires_at=NULL WHERE id=%s""",
-                (
-                    "failed" if exhausted else "scheduled",
-                    Jsonb(error),
-                    now if exhausted else None,
-                    available,
-                    job_id,
-                ),
-            )
+            await self._record_failure(conn, row, now, token, error, "failed")
         return True
+
+    async def _record_failure(self, conn, row, now, token, error, outcome):
+        job_id = row["id"]
+        exhausted = row["attempts"] == row["max_attempts"]
+        available = (
+            row["available_at"] if exhausted else self.settings.retry_deadline(now, row["attempts"])
+        )
+        cursor = await conn.execute(
+            """UPDATE job_attempts SET outcome=%s,error=%s,outcome_recorded_at=%s
+            WHERE ownership_token=%s AND job_id=%s AND retry_cycle=%s
+            AND attempt_number=%s AND outcome IS NULL""",
+            (outcome, Jsonb(error), now, token, job_id, row["retry_cycle"], row["attempts"]),
+        )
+        if cursor.rowcount != 1:
+            raise RuntimeError("Owned job has no unresolved matching attempt")
+        await conn.execute(
+            """UPDATE jobs SET status=%s,error=%s,result=NULL,finished_at=%s,
+            available_at=%s,ownership_token=NULL,lease_expires_at=NULL WHERE id=%s""",
+            (
+                "failed" if exhausted else "scheduled",
+                Jsonb(error),
+                now if exhausted else None,
+                available,
+                job_id,
+            ),
+        )
 
     async def reconcile_failure(self, job_id, token):
         async with self.connection() as conn:

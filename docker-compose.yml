@@ -48,6 +48,7 @@ services:
       QUEUEKIT_LEASE_MARGIN: ${QUEUEKIT_LEASE_MARGIN:-1}
       QUEUEKIT_OUTAGE_WAIT: ${QUEUEKIT_OUTAGE_WAIT:-10}
       QUEUEKIT_DRAIN_SECONDS: ${QUEUEKIT_DRAIN_SECONDS:-15}
+      QUEUEKIT_RECOVERY_INTERVAL: ${QUEUEKIT_RECOVERY_INTERVAL:-5}
       QUEUEKIT_SCHEDULER_INTERVAL: ${QUEUEKIT_SCHEDULER_INTERVAL:-1}
       QUEUEKIT_RETRY_BASE_SECONDS: ${QUEUEKIT_RETRY_BASE_SECONDS:-30}
       QUEUEKIT_MAX_ATTEMPTS: ${QUEUEKIT_MAX_ATTEMPTS:-3}
@@ -95,8 +96,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
 
 volumes:
   postgres_data:

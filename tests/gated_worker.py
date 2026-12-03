@@ -1,6 +1,7 @@
 """Test-only action gate; receive, claim, heartbeat and finalization stay production code."""
 
 import asyncio
+import os
 import sys
 
 from queuekit.runtime import run_role
@@ -17,6 +18,9 @@ class GatedWorker(Worker):
                 if await reader.readline() != b"release\n":
                     raise RuntimeError("Action gate closed without release")
             await self.ready.wait()
+            if os.getenv("QUEUEKIT_TEST_PROGRESS_GATE") == "1":
+                writer.write(b"progressing\n")
+                await writer.drain()
             return await super().action(job)
         finally:
             writer.close()

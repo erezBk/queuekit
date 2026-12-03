@@ -850,3 +850,31 @@ Use native priority 1–3 unchanged; quorum queue, disabled delivery limit,
 reject-publish overflow, no TTL/length cap, persistent mandatory confirmed
 publication. Spec 01 now implements the application protocols and persistence interface.
 Only disposable environment probes are implemented by spec 00.
+
+## Spec 04 implementation protocols
+
+The user directly requested spec 04 implementation on 2026-12-03, authorizing its
+D1–D6 and verification scope and superseding earlier recovery-deferred statements.
+Maintenance now supervises independent publisher, due scheduler and recovery tasks.
+Its Compose startup requires migrations/PostgreSQL, without RabbitMQ readiness.
+Recovery scans at most 20 expired PROCESSING id/token hints ordered expiry/id every
+configurable 5s. Each hint gets a separate transaction: job lock, DB wall-time sample,
+then exact token/status/expiry recheck. Atomically resolve matching unresolved
+job/cycle/attempt history as lease_expired, record safe error and transition to
+SCHEDULED with existing backoff or FAILED on stored-budget exhaustion. Attempts are
+neither incremented nor refunded; checkpoints and started_at survive. Recovery
+creates no intent; scheduler alone later promotes eligible work. Invalid history
+rolls back and fails the maintenance role visibly.
+
+Observed DB failure pauses local progression. Uncertain renewal retains the original
+token and confirmed monotonic deadline, then serializes fresh ownership inspection
+with the original transaction before resuming. The per-attempt outage wait starts
+at the first observed failure and cannot outlive confirmed local ownership; failed
+probes cannot restart it. Unexpected heartbeat/action failures cancel siblings and
+surface as process failures. Idle workers keep reconnecting. Configuration requires
+heartbeat interval plus DB operation timeout to leave the lease safety margin.
+Shutdown stops new receives/claims, resolves in-flight claim results and renews active
+work through bounded drain; abandoned claims remain charged for recovery. Broker
+interruption does not prevent DB-only housekeeping or a valid already-claimed action.
+No schema changes, exactly-once effects, maintenance replication/health expansion,
+PENDING prompt repair or report/batch execution are included.

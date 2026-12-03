@@ -242,3 +242,53 @@ def test_uncertain_rolled_back_mutations_can_resume_without_duplicate_effects(op
             assert len((await store.inspect(job.id))["intents"]) == 2
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+@pytest.mark.parametrize("operation", ["renew", "recover"])
+def test_renewal_and_recovery_serialize_with_original_uncertain_commit(
+    isolated_database, rollback, operation
+):
+    from test_recovery import expire
+
+    async def scenario():
+        store = Store()
+        job, _ = await store.submit(email())
+        worker, token = uuid4(), uuid4()
+        await store.register_worker(worker)
+        await store.claim(job.id, worker, token)
+        if operation == "recover":
+            await expire(job.id)
+        table, field, value = (
+            ("jobs", "id", job.id)
+            if operation == "renew"
+            else ("job_attempts", "ownership_token", token)
+        )
+        async with commit_fault(value, "UPDATE", table, field, rollback=rollback) as fault:
+            dsn, forwarded, controller, lock_id, finished = fault
+            ambiguous = Store(conninfo=dsn)
+            original = asyncio.create_task(getattr(ambiguous, operation)(job.id, token))
+            await asyncio.wait_for(forwarded.wait(), 3)
+            with pytest.raises(psycopg.OperationalError):
+                await original
+            # Inspection must wait for the original COMMIT, even on another connection.
+            verification = asyncio.create_task(store.reconcile_claim(job.id, token))
+            await asyncio.sleep(0.15)
+            assert not verification.done()
+            await controller.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
+            result = await asyncio.wait_for(verification, 3)
+            await asyncio.wait_for(finished.wait(), 3)
+            if operation == "renew":
+                assert result.kind == "owned" and result.ttl > 0
+            else:
+                assert result.kind == ("expired" if rollback else "scheduled")
+        if operation == "recover":
+            assert await store.recover(job.id, token) is rollback
+            snapshot = await store.inspect(job.id)
+            assert snapshot["attempts"][0]["outcome"] == "lease_expired"
+            assert len(snapshot["intents"]) == 1
+            before = await store.get(job.id)
+            assert not await store.recover(job.id, token)
+            assert await store.get(job.id) == before
+
+    asyncio.run(scenario())

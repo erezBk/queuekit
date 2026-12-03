@@ -92,7 +92,9 @@ def test_expired_owner_cannot_renew_finalize_or_consume_another_attempt():
     from queuekit.config import Settings
 
     async def scenario():
-        store = Store(Settings(lease_seconds=0.6, heartbeat_seconds=0.15, lease_margin=0.1))
+        store = Store(
+            Settings(lease_seconds=0.6, heartbeat_seconds=0.15, lease_margin=0.1, db_timeout=0.2)
+        )
         job, _ = await store.submit(email())
         worker, token = uuid4(), uuid4()
         await store.register_worker(worker)
@@ -152,15 +154,22 @@ def test_renewal_samples_wall_clock_after_waiting_for_the_job_lock():
     from queuekit.config import Settings
 
     async def scenario():
-        store = Store(Settings(lease_seconds=0.6, heartbeat_seconds=0.15, lease_margin=0.1))
+        store = Store(
+            Settings(lease_seconds=0.6, heartbeat_seconds=0.15, lease_margin=0.1, db_timeout=0.2)
+        )
         job, _ = await store.submit(email())
         worker, token = uuid4(), uuid4()
         await store.register_worker(worker)
         await store.claim(job.id, worker, token)
         async with await psycopg.AsyncConnection.connect() as controller:
             await controller.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE", (job.id,))
+            await controller.execute(
+                "UPDATE jobs SET lease_expires_at=clock_timestamp()+interval '0.05 seconds' "
+                "WHERE id=%s",
+                (job.id,),
+            )
             renewal = asyncio.create_task(store.renew(job.id, token))
-            await asyncio.sleep(0.7)
+            await asyncio.sleep(0.1)
             assert not renewal.done()
         assert await renewal is None
         assert (await store.reconcile_claim(job.id, token)).kind == "expired"
