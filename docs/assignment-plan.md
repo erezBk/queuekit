@@ -2,13 +2,14 @@
 
 ## Resume here
 
-- **Phase:** specs 00–06 implemented and verified; required delivery work is complete.
+- **Phase:** specs 00–06 and the directly authorized dashboard extension implemented and verified on `impl/client-app`.
 - **Latest work:** [Spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations), final source `0de6aa1`: fresh complete gate exited 0, 126 tests in 300.74s, Ruff, query plans, all composed journeys, retained restart and independent cleanup.
-- **Authorization:** user requested implementation and explicitly approved D1–D6 plus expanded real-service seams and test-only controls on 2026-12-03.
-- **Awaiting input:** review the Test workload form and explanation in the updated mockup. User accepted a burst of server-generated normal jobs and requested explanatory UI copy; exact limits, failure/idempotency and endpoint contracts remain unagreed.
-- **Latest client refinement:** user requested warm cancelled styling similar to failed and modal dialogs for New job and Inspect; updated mockup awaits review.
-- **Next planned work:** after mockup feedback, discuss the burst size limit, then remaining generator semantics one question at a time. SSE/update semantics remain subsequent topics. No frontend stack or generator/SSE implementation is authorized by discussion; completed backend milestone remains unchanged.
-- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle claim/clock/transport/scheduler/retry protocols; specs 03–06 complete controls, recovery, handlers and operations. Only explicitly deferred scope remains.
+- **Authorization:** user directly requested Vue 3 + TypeScript + Vite + Tailwind implementation/server integration, resumed after switching branch, and confirmed real HTTP SSE/workload and browser submit/inspect/cancel/polling test seams on 2026-12-04. Prior backend authorizations remain.
+- **Awaiting input:** none required. See [client implementation record](design-questions/10-client-app.md#implementation-authorization--2026-12-04) for choices made within this request.
+- **Latest client work:** [Dashboard evidence](design-questions/10-client-app.md#verification-evidence--2026-12-04): full isolated gate exited 0, 128 backend tests in 321.39s, production type/build/container checks and 2 Chromium journeys through Nginx; desktop/mobile screenshots inspected. Live health SSE, job controls/polling, modals and atomic 1–100-job bursts are connected to the server.
+- **Latest UI refinement:** user-requested default dark theme with a persistent header theme toggle; shared semantic palettes cover canvas, statuses, forms and dialogs. Browser toggle/reload checks and visual review recorded in the client topic.
+- **Next planned work:** user review of the running dashboard; no required implementation work remains. Earlier mockup-only restrictions are superseded by explicit implementation authorization. Known limits are in the client evidence record.
+- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four core lifecycle tables plus a workload receipt table from the dashboard extension; existing API contracts and shared durable quorum queue with accepted native returned-priority exception. Specs 00–06 complete the backend; the client topic records extension contracts.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
 Maintain this section after every design-discussion turn, including explanations

@@ -3,7 +3,9 @@
 Capture UI ideas here as they arise. Revisit this document when frontend planning
 starts. Ideas are not accepted implementation scope; requirements, backend policy
 agreements, and delivery priorities remain in the design documents and assignment
-plan. No frontend implementation is authorized yet.
+plan. Frontend implementation was subsequently directly authorized on 2026-12-04;
+see [client implementation record](design-questions/10-client-app.md). Deferred
+policy/simulation ideas below remain distinct from that dashboard scope.
 
 ## Scheduling policy explorer
 

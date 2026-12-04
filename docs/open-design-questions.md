@@ -2,11 +2,12 @@
 
 ## Client workload burst follow-ups
 
-One-time burst direction and explanatory UI copy are accepted. Numerical bounds,
-priority mix, run visibility, duplicate/uncertain requests, partial acceptance
-and generation lifetime/response contracts remain open in the
-[client topic](design-questions/10-client-app.md). These are optional dashboard
-extension questions, not blockers to the completed assignment baseline.
+Resolved for the directly authorized dashboard implementation: cap 100,
+one priority per mix, UUID request identity, atomic receipt/jobs/outbox commit,
+same-input replay and changed-input conflict. No generator lifecycle or partial
+acceptance. Dedicated run-filter/history UI remains an optional future enhancement;
+the response already returns the generated job IDs. See the
+[client implementation record](design-questions/10-client-app.md#implementation-authorization--2026-12-04).
 
 ## Current resolution override — specs 01–02
 

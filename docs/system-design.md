@@ -1,16 +1,29 @@
 # Current System Design
 
-Status: full-system design with incremental delivery. Specs 00–05 have application
-implementation and recorded verification; spec 06 remains planned. This document consolidates
+Status: full-system design with incremental delivery. Specs 00–06 have application
+implementation and recorded verification; the authorized dashboard extension is
+implemented with verification recorded in the client topic. This document consolidates
 agreed behavior, including future behavior; implemented scope is distinguished below.
 
 ## How to maintain this document
 
-Client extension design: user accepted a one-time server-generated mixed-job
-burst for the admin dashboard, with explanatory UI copy. Generated jobs follow
-normal validation/submission and durable job/outbox publication. This is agreed
-direction only; endpoint, limits and failure/idempotency semantics remain open,
-with no runtime implementation yet. See [client topic](design-questions/10-client-app.md).
+Client extension implementation was directly authorized on 2026-12-04: Vue 3,
+TypeScript, Vite and Tailwind dashboard; same-origin proxy; health SSE; ordinary
+job operations; and a bounded server-generated mixed-job burst. See the
+[implementation record](design-questions/10-client-app.md#implementation-authorization--2026-12-04).
+The core four lifecycle tables remain; migration 002 adds a fifth, workloads,
+for atomic whole-burst receipts. A receipt's normalized input and generated IDs,
+all ordinary jobs and their outbox intents commit together. Same UUID/input
+replays IDs, different input conflicts, and a failure cannot partially accept a
+burst. Counts total 1–100. Reuse the existing submission operation and DB timeout;
+no direct-to-broker path, background generator or new job execution policy.
+
+Health SSE uses one subscriber-driven loop per API process and a one-slot queue
+per connection. It emits existing health JSON (including unavailable) as named
+health events, waits 2s after collection, and advertises a 3s reconnect interval.
+The dashboard marks connection loss or 12s without a snapshot stale. Jobs use
+separate nonoverlapping configurable polling. These are snapshots, not an ordered
+event history or an atomic global state. Existing health probe limits remain.
 
 After each agreed design answer, update the affected responsibilities, data,
 transitions, atomic operations, and invariants together. Check for conflicting

@@ -103,6 +103,13 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+  client:
+    build: ./client
+    profiles: [dashboard]
+    ports: ['127.0.0.1:${QUEUEKIT_CLIENT_PORT:-5173}:80']
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:

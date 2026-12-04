@@ -2,6 +2,17 @@
 
 ## Tools I Used
 
+- Dashboard extension (2026-12-04): Codex built the Vue 3/TypeScript/Vite/Tailwind
+  dashboard from the collaboratively refined mockup, added health SSE and atomic
+  workload receipts, and used Context7 official framework documentation, npm,
+  Docker, pytest and Playwright for implementation/verification. The user chose
+  the stack, requested the UI behavior, and confirmed the new test seams.
+  Browser checks exposed mobile overflow from an absolutely positioned accessible
+  table label; containing it within the jobs panel fixed the actual failing check.
+  An initial regression command ran older tests against an unmigrated shared DB;
+  verification switched to the existing isolated full delivery harness. No load
+  benchmark or production capacity claim is inferred from these checks.
+
 - OpenAI Codex: read the assignment and local project skills, extracted requirements,
   and created the initial project scaffold and documentation placeholders.
 

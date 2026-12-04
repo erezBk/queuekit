@@ -3,21 +3,109 @@
 Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
 execution transport. Specs 01–06 implement immediate/scheduled mock email, webhook, report and batch
 jobs, durable idempotency, leased execution, exponential failure retry and guarded
-manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Diagnostic health reports dependencies, fresh capacity and work statistics. There is no frontend.
+manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Diagnostic health reports dependencies, fresh capacity and work statistics. A Vue 3 / TypeScript / Vite / Tailwind admin dashboard visualizes live health and lets reviewers submit and control jobs.
+
+![QueueKit admin dashboard showing the live system topology and job controls](admin-dashboard.png)
+
+## Admin dashboard
+
+Follow [Run](#run) to start the complete application, then open the dashboard at
+[localhost:5173](http://localhost:5173). The optional `client` Compose service
+serves a production build through Nginx and proxies `/api/` to FastAPI on the same
+origin, including unbuffered SSE. Its host port is `QUEUEKIT_CLIENT_PORT` (default
+5173).
+
+For frontend development, start the backend, then use Node 22.12+ (Node 24 LTS
+recommended):
+
+```sh
+cd client
+npm ci
+npm run dev
+```
+
+Stop the containerized client before using the Vite server on the same port.
+Vite proxies `/api/` to `http://127.0.0.1:8000`; override `QUEUEKIT_API_TARGET`
+in `client/.env.local` if the backend listens elsewhere. `npm run build` checks
+TypeScript and creates the production bundle; `npm run preview` serves it on 4173
+with the same API proxy. Package versions are locked in `client/package-lock.json`.
+
+The dashboard offers:
+
+- Dark mode by default, with a sun/moon theme toggle in the header. The selected
+  light/dark theme is saved locally and applied before the app renders.
+
+- A system canvas showing the exact health statistics. Worker presence is
+  aggregate idle/busy/draining counts; unknown values are `—`, not zero.
+  Disconnected/stale observations are explicitly labeled.
+- `GET /health/stream`: named `health` SSE events with the same JSON schema as
+  `GET /health`. A shared loop samples only while subscribed, waits two seconds
+  after each bounded collection, and retains one latest snapshot per subscriber.
+  Unavailable health is event data, not a failed HTTP stream. Reconnect requests
+  receive fresh snapshots; there is no event history or replay cursor.
+- Job listing with status/type filters, pagination, manual refresh and configurable
+  2/5/10/30-second polling or pause. Polling waits for the previous request to
+  finish. New job and Inspect use keyboard-accessible modal dialogs.
+- Single-job submission with priority, optional local-time scheduling and JSON
+  payloads; cancellation for pending/scheduled jobs and guarded retry for failures.
+- **New job → Test workload**: choose per-type counts totaling 1–100 and a priority.
+  The server generates ordinary mock payloads and atomically accepts all jobs,
+  publication intents and a durable workload receipt. This is a one-time burst
+  demonstrating queue processing, not an HTTP capacity benchmark.
+
+`POST /workloads` accepts, for example:
+
+```json
+{"request_id":"00000000-0000-4000-8000-000000000001","counts":{"email":10,"report":20},"priority":1}
+```
+
+New acceptance returns 201 with `request_id`, `total`, `job_ids`, `replayed:false`.
+The same request ID and normalized input return 200 with the same IDs and
+`replayed:true`; changed input returns 409. The receipt and all jobs commit in
+one bounded transaction, so there is no partially accepted burst. On an uncertain
+503/network response, resend the same request ID and input. The UI freezes that
+attempt across modal closes and retains its identity for retry while the page is
+open. Reloading loses an unconfirmed UI attempt: inspect existing work before
+starting another. Receipts are retained without cleanup, like existing job history.
+
+All job actions remain mocked. The dashboard is a local reviewer tool with no
+authentication; Compose binds its host port to loopback.
+
+Browser checks against an already running dashboard/backend:
+
+```sh
+cd client
+npx playwright install chromium
+npm run test:e2e
+```
+
+These tests submit a few real mock jobs, including one scheduled job they cancel.
+Use a disposable stack for clean test data. Set `DASHBOARD_URL` to test another
+dashboard origin. The backend gate (`python scripts/check-spec06.py`) includes
+the new real-HTTP SSE/workload tests in its isolated database setup.
 
 ## Run
 
 Install and start Docker with Compose v2. The locked image contains Python 3.15.2,
 uv 0.13.12 and all runtime/test dependencies; no host Python packages are needed.
-From the repository root:
+From the repository root, start the backend and admin dashboard together
+(copy `.env.example` only on a fresh checkout):
 
 ```sh
 cp .env.example .env
 docker compose config --quiet
-docker compose build app
+docker compose build app client
 docker compose up -d --wait --wait-timeout 180 postgres rabbitmq
-docker compose up -d --wait --wait-timeout 180 api worker maintenance
+docker compose up -d --wait --wait-timeout 180 api worker maintenance client
 ```
+
+Open the **admin dashboard** at [localhost:5173](http://localhost:5173) and the
+**API documentation** at [localhost:8000/docs](http://localhost:8000/docs).
+The client runs as a production build in Docker; Node.js is only needed for
+[frontend development](#admin-dashboard). After client source changes, rebuild
+with `docker compose build client` and rerun the startup command above.
+
+For a backend-only setup, omit `client` from the build and startup commands.
 
 The `migrate` prerequisite applies Yoyo SQL migrations before any application role
 starts. Failed migration blocks startup. Run migrations again safely with:
