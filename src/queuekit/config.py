@@ -17,6 +17,7 @@ class Settings:
     heartbeat_seconds: float = 10
     lease_margin: float = 1
     outage_wait: float = 10
+    job_timeout_seconds: float = 60
     drain_seconds: float = 15
     email_delay_min: float = 1
     email_delay_max: float = 3
@@ -39,6 +40,7 @@ class Settings:
             self.lease_margin,
             self.outage_wait,
             self.drain_seconds,
+            self.job_timeout_seconds,
             self.scheduler_interval,
             self.recovery_interval,
             self.retry_base_seconds,
@@ -78,6 +80,7 @@ class Settings:
                 "lease_margin",
                 "outage_wait",
                 "drain_seconds",
+                "job_timeout_seconds",
                 "scheduler_interval",
                 "recovery_interval",
                 "retry_base_seconds",

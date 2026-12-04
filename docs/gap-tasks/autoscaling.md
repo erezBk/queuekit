@@ -1,3 +1,11 @@
+## Explicitly deferred for the current session — 2026-12-04
+
+User instructed not to implement autoscaling in this session, superseding the
+initial four-gap implementation request for this task only. No autoscaler source,
+tests or controls implemented. The host-side controller proposal remains unaccepted;
+see [discussion](../design-questions/12-worker-scaling.md#current-session-deferral--2026-12-04).
+The earlier handoff below is retained for future context.
+
 # Optional proposal: scale workers with queue load
 
 Status: user asked whether this could be impressive and relatively easy. No policy,

@@ -231,3 +231,31 @@ confirmed success/failure cleanup passed. The runtime/test source snapshot was
 unchanged after this successful gate; subsequent edits only record evidence.
 Targeted logging tests separately passed 2/2 in 12.05s after the deliberate red.
 No frontend code changed; no frontend-specific checks were rerun.
+
+## Two concurrent workers — 2026-12-04
+
+`python3 scripts/check-gaps.py tests/test_recovery_process.py -k two_workers`
+builds and cleans a new isolated Compose project. The test holds two actual worker
+actions concurrently, accepts either arrival order, observes HTTP processing and
+Store diagnostic distinct ownership, proves a third prompt is broker-selectable,
+then releases all gates and checks one completed attempt per job. No new production
+control or test seam. A deliberate single-worker control failed waiting for the
+second arrival; two workers passed in 9.21s. Full isolated gate passed: 129 tests in 304.92s, Ruff, query plans, all Compose journeys/restart and independent cleanup (`queuekit-spec06-6eb58ed01819`, exit 0).
+
+
+## Runtime timeout checks — verified 2026-12-04
+
+`python3 scripts/check-gaps.py tests/test_timeouts.py` uses existing approved real
+HTTP/process/Store/action/item/wire-fault seams. A held action outlives its renewable
+lease but reaches a fixed runtime failure; normal backoff/exhaustion, below-limit
+completion, saved-prefix resume, shorter drain and stale-owner rejection follow.
+Real lost completion COMMIT replies (commit/rollback) remain reconcilable after the
+execution deadline. DB pauses count toward the allowance but do not authorize
+failure writes; uncertain checkpoint COMMIT at expiry preserves exactly the prefix
+that commits. Invalid finite/positive configuration is rejected at role startup.
+Targeted runs passed 8 checks in 58.22s and 3 in 27.27s, each independently cleaned.
+Full changed-source gate passed: 140 tests in 403.71s, Ruff/query plans, all Compose
+journeys/restart and independent cleanup (`queuekit-spec06-990e6d269994`, exit 0).
+`timeouts_demo.py` adds a composed renewable
+held-action timeout followed by successful retry using the existing file gate.
+Finite interleavings only; no blocking CPU or exactly-once effect claim.

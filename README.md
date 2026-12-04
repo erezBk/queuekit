@@ -206,7 +206,8 @@ python3 scripts/check-spec06.py
 ```
 
 This runs all regressions, lint/format, representative listing EXPLAIN plans and
-spec 01–06 Compose journeys, including killed-worker recovery, outage/drain safety,
+spec 01–06 Compose journeys plus runtime timeout/successful retry, including
+killed-worker recovery, outage/drain safety,
 listing/cancellation while work waits and
 DB-only cancellation with RabbitMQ stopped. New HTTP/Store tests use an owned
 database per scenario. Cancellation tests force claim/scheduler winners and actual
@@ -218,6 +219,23 @@ the native priority exception; no ordering of concurrent completions is asserted
 Existing indexes are retained; the plan probe demonstrates scans/sorts on 2,000
 fixture rows, without promising large-data latency. Offset depth and payload bytes
 remain unbounded by a performance policy.
+
+## Demonstrate two workers
+
+```sh
+docker compose up -d --scale worker=2 worker
+# Submit jobs through POST /jobs or the dashboard workload burst.
+docker compose ps worker
+# Deterministic proof in fresh owned PostgreSQL/RabbitMQ storage:
+python3 scripts/check-gaps.py tests/test_recovery_process.py -k two_workers
+```
+
+The proof holds two actions at existing test-only TCP gates simultaneously, checks
+both HTTP PROCESSING states and distinct committed worker identities, and leaves a
+third job selectable in RabbitMQ until capacity is released. It accepts either
+arrival order and checks exactly one successful attempt per job. It does not
+benchmark speed or imply completion ordering. The targeted harness builds a source
+snapshot and independently verifies cleanup of its random project's resources.
 
 ## Earlier milestone harnesses
 
@@ -302,6 +320,7 @@ Edit `.env` before Compose startup. Time values are seconds; defaults:
 | `QUEUEKIT_LEASE_MARGIN` | 1 | Conservative local ownership margin |
 | `QUEUEKIT_OUTAGE_WAIT` | 10 | Maximum per-attempt outage/reconciliation wait |
 | `QUEUEKIT_DRAIN_SECONDS` | 15 | Worker shutdown drain |
+| `QUEUEKIT_JOB_TIMEOUT_SECONDS` | 60 | Fixed execution allowance per attempt; independent of lease renewal |
 | `QUEUEKIT_PRESENCE_INTERVAL` | 10 | Periodic presence report, including idle/long work |
 | `QUEUEKIT_PRESENCE_STALE_SECONDS` | 30 | Strict freshness age threshold; must exceed report interval |
 
@@ -329,6 +348,26 @@ uv run --locked ruff format --check .
 
 No dependency versions changed for spec 01. The shared development image includes
 locked test/lint dependencies and runs as a non-root user.
+
+## Job runtime timeouts
+
+Each attempt has a fixed monotonic execution budget, default 60s, configured with
+`QUEUEKIT_JOB_TIMEOUT_SECONDS` before worker startup. This covers the action, all
+batch items/checkpoints and DB-outage pauses; it starts after claim/ack handling.
+Waiting in the queue or retry backoff does not count. Final saving/reconciliation
+uses the existing lease/outage bounds, so total PROCESSING time can exceed 60s.
+
+Expiry cancels cooperative execution and records safe `execution_timeout` through
+ordinary failure/backoff/exhaustion. The attempt stays charged. A retry gets a new
+budget; automatic batch retry resumes its saved prefix and manual retry resets it.
+Lease/token authority still governs every write, and a shorter shutdown drain or
+ownership loss stops local work. Unconfirmed outcomes are left to reconciliation/
+recovery. Async cancellation cannot stop blocking CPU code or undo issued effects.
+There is no per-job API override or lifetime deadline across retries.
+
+```sh
+python3 scripts/check-gaps.py tests/test_timeouts.py
+```
 
 ## Architecture and current limits
 

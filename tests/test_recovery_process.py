@@ -66,8 +66,10 @@ async def processes():
             children.append(child)
             return child
 
-        async def arrived(job_id):
+        async def arrived(job_id=None):
             observed, reader, writer = await asyncio.wait_for(gates.get(), 12)
+            if job_id is None:
+                return observed, reader, writer
             assert observed == job_id
             return reader, writer
 
@@ -413,5 +415,47 @@ def test_publisher_death_after_confirm_before_mark_restores_and_duplicates_safel
                                 break
                             await asyncio.sleep(0.05)
                 assert len((await Store().inspect(job["id"]))["attempts"]) == 1
+
+    asyncio.run(scenario())
+
+
+def test_two_workers_hold_distinct_jobs_and_leave_third_selectable(isolated_database):
+    async def scenario():
+        async with processes() as (settings, env, spawn, arrived, publish, _):
+            with running_api(env) as api:
+                jobs = [request(api, "/jobs", EMAIL)[1] for _ in range(2)]
+                for job in jobs:
+                    await publish(job)
+                await spawn("worker")
+                await spawn("worker")
+                held = [await arrived(), await arrived()]
+                assert {entry[0] for entry in held} == {job["id"] for job in jobs}
+                owners = set()
+                for job in jobs:
+                    current = request(api, f"/jobs/{job['id']}")[1]
+                    assert (current["status"], current["attempts"]) == ("processing", 1)
+                    history = (await Store().inspect(job["id"]))["attempts"]
+                    assert len(history) == 1 and history[0]["outcome"] is None
+                    owners.add(history[0]["worker_id"])
+                assert len(owners) == 2
+                third = request(api, "/jobs", EMAIL)[1]
+                await publish(third)
+                async with Broker(settings) as broker:
+                    message = await broker.receive()
+                    assert message is not None and message.body.decode() == third["id"]
+                    assert await broker.receive() is None
+                    # Closing restores the third prompt; both workers remain gated.
+                assert request(api, f"/jobs/{third['id']}")[1]["status"] == "pending"
+                for _, _, writer in held:
+                    writer.write(b"release\n")
+                    await writer.drain()
+                _, writer = await arrived(third["id"])
+                writer.write(b"release\n")
+                await writer.drain()
+                for job in [*jobs, third]:
+                    done = await wait_status(api, job["id"], "completed")
+                    assert done["attempts"] == 1
+                    history = (await Store().inspect(job["id"]))["attempts"]
+                    assert len(history) == 1 and history[0]["outcome"] == "completed"
 
     asyncio.run(scenario())

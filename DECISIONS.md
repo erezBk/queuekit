@@ -627,3 +627,47 @@ Existing event/severity and top-level context are retained for compatibility.
 Messages use stable event names. Non-job operational records keep their format.
 
 See [job-log discussion](docs/design-questions/11-job-logs.md).
+
+
+## Deterministic multiple-worker proof — 2026-12-04
+
+Keep independent one-action workers and existing architecture. A real-process
+HTTP/Store/RabbitMQ test holds two different jobs at action gates simultaneously,
+verifies distinct worker ownership, leaves a third prompt broker-selectable and
+then proves exactly one completed attempt per job. Either arrival order is valid;
+no speed ratio or global completion ordering is promised. No production test
+controls or autoscaling policy is introduced by this proof.
+
+
+## Runtime timeouts — agreed 2026-12-04
+
+Use configurable positive finite 60s per-attempt execution allowance, independent
+of renewable leases. Actions/checkpoints/outage pauses count; queue waits, retry
+backoff and final saving/reconciliation do not. Keep finalization on existing
+lease/outage bounds so uncertain successful completion cannot become a timeout.
+Record `execution_timeout` via normal failure/backoff/exhaustion without refunding
+attempts; automatic batch retry resumes durable progress. DB token/lease authority
+and shorter shutdown/ownership bounds win. This favors a small async implementation
+over subprocess isolation or a whole-job lifetime deadline, accepting cooperative
+cancellation and possible external-effect repetition. Implemented and verified:
+140-test full isolated gate, Compose timeout/retry, restart and independent cleanup
+passed; targeted fault/authority checks passed too. No DLQ/autoscaler implementation.
+
+
+## Poison-message scope — agreed 2026-12-04
+
+Quarantine malformed job-ID prompts and PostgreSQL-confirmed missing jobs only.
+Keep ordinary action failures/timeouts/exhaustion in DB retry/history; dependency
+errors never prove poison. Confirmed persistent mandatory republish to separate
+durable quorum `<work-queue>.dlq` precedes original ack; uncertain publication keeps
+the original recoverable, post-confirm crash permits duplicate quarantine. Keeping
+work-queue arguments unchanged supports retained queues. Retain original bytes and
+allowlisted reason/source/time/worker/priority, without arbitrary headers/raw-body
+logs. Bound quarantine at 1,000 ready messages or 10 MiB bodies with reject-publish,
+no TTL/eviction (quorum may overshoot slightly); full/oversized handoff backpressures
+rather than discarding the original. Provide bounded CLI metadata inspection with
+raw-byte opt-in and explicit discard-next-N, no redrive/API/UI. Inspection may
+reorder; discard targets current next entries, not a saved snapshot. Verification
+scope and bounded transport handoff gate are accepted. User subsequently deferred
+implementation to a new session; current output is [the agreed specification](docs/gap-tasks/dlq.md)
+only, with no DLQ runtime/tests/topology added. No persistent JobLog storage is introduced.

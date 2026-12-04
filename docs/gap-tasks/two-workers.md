@@ -45,3 +45,16 @@ User requested this task be prepared for a future implementation session. No cod
 was changed here. Existing real HTTP/process/Store/transport seams were approved;
 confirm any materially expanded controls. Gates must be released and all owned
 processes/queues/databases cleaned on success or failure.
+
+## Implementation evidence — 2026-12-04
+
+Direct implementation authorization supersedes the planning-only scope above.
+`test_two_workers_hold_distinct_jobs_and_leave_third_selectable` reuses approved
+HTTP/process/Store/Broker seams and action gates; no production change. The arrival
+helper optionally returns the observed ID so either worker/job order is accepted.
+The third prompt is actually reserved by the test Broker while both actions are
+held, then restored by closing unacknowledged, proving available backlog causally.
+A single-worker negative control failed waiting for the second arrival. After
+starting two workers, targeted isolated verification passed: **1 passed, 10
+deselected in 9.21s**, project `queuekit-gaps-722c55139f26`; both negative/positive
+projects independently confirmed cleanup. Complete isolated gate passed: **129 tests in 304.92s**, Ruff lint/format, query plans, all spec 01–06 Compose journeys, retained restart and independently confirmed cleanup; project `queuekit-spec06-6eb58ed01819`, exit 0.

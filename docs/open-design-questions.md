@@ -1,5 +1,30 @@
 # Open Design Questions
 
+## Current gap implementation — 2026-12-04
+
+User initially authorized all four tasks sequentially, then explicitly deferred
+autoscaling and then DLQ implementation for this session; DLQ scope is its agreed
+future-session specification only. Two-worker proof and its full
+gate passed. Timeout policy is now explicitly accepted: configurable 60s per-attempt
+monotonic budget over actions/checkpoints/outage pauses, excluding finalization;
+normal `execution_timeout` failure/retry/exhaustion with lease authority retained.
+Implemented and complete gate passed (140 tests in 403.71s plus Compose/cleanup); see [timeout agreement](nice-to-have/job-timeouts.md#agreement--2026-12-04).
+DLQ classification is accepted: immediately quarantine malformed prompts and
+PostgreSQL-confirmed missing jobs only, excluding ordinary failures/exhaustion and
+dependency outages. Handoff accepted: persistent mandatory confirmed
+republish to separate durable quorum `<work-queue>.dlq`, then original ack; allow
+duplicate quarantine after crash, preserve retained work-queue arguments. Storage
+accepted: allowlisted diagnostics plus original bytes, 1,000 ready messages/
+10 MiB bodies with reject-publish, no TTL/eviction (slight quorum overshoot possible).
+Operator CLI scope accepted: bounded metadata inspection/raw bytes opt-in and
+explicit discard-next-N, no redrive/API/UI; inspection can reorder and discard is
+not snapshot-based. User accepted the new bounded post-confirm/pre-ack transport
+subprocess gate and verification scope. User then explicitly deferred DLQ
+implementation to a new session; use [the agreed specification](gap-tasks/dlq.md),
+without starting runtime/tests/topology here.
+Autoscaler owner/policy/verification choices remain unresolved and explicitly
+deferred for this session. The presented host-side controller was not accepted.
+
 ## Gap implementation handoffs — 2026-12-04
 
 User requested task writeups for separate sessions, with no implementation this

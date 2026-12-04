@@ -369,3 +369,63 @@ confirmed success/failure cleanup passed. The runtime/test source snapshot was
 unchanged after this successful gate; subsequent edits only record evidence.
 Targeted logging tests separately passed 2/2 in 12.05s after the deliberate red.
 No frontend code changed; no frontend-specific checks were rerun.
+
+
+## Gap implementation session — 2026-12-04 (in progress)
+
+Codex read gap handoffs, architecture and test harness before changes. User
+authorized four sequential tasks; runtime timeout, DLQ and autoscaler policy
+choices still require agreement. JobLog remains JSON output only.
+For two-worker verification, Codex extended the existing arrival helper to accept
+unordered arrivals and wrote a real HTTP/process/Store/Broker scenario. A deliberate
+single-worker control failed at the second arrival; the two-worker version passed
+1 test (10 deselected) in 9.21s in fresh isolated Compose storage. Both runs
+independently verified owned cleanup. Development storage was never targeted.
+Full isolated gate exited 0 in project `queuekit-spec06-6eb58ed01819`: **129 passed in 304.92s**, Ruff lint/format (57 files), query plans, all spec 01–06 Compose journeys, retained restart and independently confirmed cleanup. Timeout/DLQ/autoscaler are not implemented yet.
+
+
+## Runtime timeouts — implementation and targeted checks
+
+User accepted the explained policy and requested a local interview note. Codex
+added ignored `interview-prep/job-timeouts.md` covering choice, reasons, alternatives,
+pros/cons, limits and follow-ups, and synchronized authoritative policy records.
+The first held-action HTTP/process/Store test failed before implementation (no
+execution timeout), then passed in 9.49s. A fixed asyncio monotonic budget now
+wraps actions/batch checkpoints, excludes finalization, and distinguishes its own
+expiry from operation TimeoutError. Existing fail/reconcile/lease supervision is
+reused with no schema/API change. Configuration is positive finite, defaults to
+60s and is exposed in Compose/.env.example.
+
+Further approved-seam checks passed: 8 in 58.22s (retry/exhaustion, below-limit
+success, prefix resume, committed/rolled-back completion reply loss past budget,
+drain/owner precedence and invalid configuration), plus 3 in 27.27s (DB pause and
+committed/rolled-back checkpoint uncertainty at expiry). All targeted projects
+independently confirmed cleanup. A composed file-gate timeout/retry journey is
+added to the full gate; the test subprocess allowance grew from 360 to 600s for
+the expanded real-service suite. Full changed-source gate is running, not yet
+claimed as passed. No new fault seam/control or frontend feature introduced.
+
+
+The user subsequently explicitly deferred autoscaling for this session. Codex
+recorded the presented host-side controller as unaccepted and stopped autoscaling
+work; no autoscaler source, tests or controls were written. Complete the agreed
+DLQ after timeout verification instead.
+
+
+The user then explicitly deferred DLQ implementation to a new session too. Codex
+consolidated the accepted classification, confirmed handoff, compatibility,
+retention/metadata, CLI behavior and verification seams into docs/gap-tasks/dlq.md,
+with a concrete TDD/evidence sequence and limitations. No DLQ source, tests, CLI or
+topology was implemented. Current scope is finish timeout verification and leave
+both DLQ and autoscaling implementation for later sessions.
+
+
+Final current-session gate: `python3 scripts/check-spec06.py`, project
+`queuekit-spec06-990e6d269994`, exited 0: **140 passed in 403.71s**, pinned Ruff lint/
+format (59 files), representative query plans, all prior Compose journeys,
+retained-volume restart, new renewable-action timeout/successful retry, migration-
+failure gating and independent success/failure cleanup. Runtime/test source was
+unchanged after the successful gate; subsequent edits only record evidence and
+consolidate deferred-feature specifications. No frontend changes/checks. Final
+scope: two-worker proof and runtime timeouts implemented; DLQ is agreed
+specification only; autoscaling explicitly deferred and unimplemented.

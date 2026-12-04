@@ -41,16 +41,16 @@ discovered unplanned feature.
 
 | Assignment item | Current coverage | Planning / evidence |
 | --- | --- | --- |
-| Multiple concurrent workers | Implemented capability; process-level verification gap | Independent shared-queue workers and atomic DB claims support multiple processes. test_persistence.py races two worker identities and proves one owner per job. Compose defaults to one worker. No dedicated two-live-worker simultaneous-job execution test/demo was found; no autoscaler exists or is required by this item. |
+| Multiple concurrent workers | Implemented and targeted process proof passed | `test_recovery_process.py` holds two different jobs simultaneously with distinct worker owners and one successful attempt each, with third prompt broker-selectable. Isolated targeted run: 1 passed in 9.21s; full changed-source gate passed: 129 tests in 304.92s, Ruff, query plans, composed journeys/restart and independent cleanup. Compose supports `--scale worker=2`; autoscaling remains separate work. |
 | Batch progress | Implemented | Durable ordered checkpoints, percentage in GET/list, completion summary, automatic resume and manual reset. tests/test_batches.py, test_batch_http.py and test_batch_process.py; spec 05. |
-| Job timeout enforcement | Not implemented; no concrete design/spec | Renewals let a healthy long-running handler continue indefinitely. Lease, DB/broker, outage and shutdown bounds are not an execution timeout. The feature had only been mentioned/excluded, without a dedicated backlog note; now tracked in nice-to-have/job-timeouts.md. Duration, per-attempt versus total-job scope, cancellation/isolation, error and retry behavior remain unselected. |
-| Dead letter queue for poison messages | Not implemented; deferred design backlog | nice-to-have/dlq.md already records candidate cases, handoff, redelivery, retention and redrive questions. No accepted implementation spec. Broker has no DLX configuration; malformed prompts are logged/acknowledged. Persisted exhausted FAILED jobs are not a poison-message DLQ. |
+| Job timeout enforcement | Implemented and verified | Accepted configurable 60s per-attempt monotonic execution budget; existing failure/retry/exhaustion with `execution_timeout`, lease authority and batch progress retained. Eleven real HTTP/process/Store/wire checks passed, including renewal, DB pauses, completion/checkpoint COMMIT uncertainty and drain/ownership precedence. Finalization remains separately bounded. Full isolated gate: 140 tests in 403.71s, Ruff/query plans/Compose timeout-retry/restart/cleanup passed. |
+| Dead letter queue for poison messages | Agreed specification; implementation explicitly deferred to a new session | `gap-tasks/dlq.md` consolidates accepted poison scope, confirmed republish, retained-queue compatibility, bounds, metadata, CLI and verification controls. No DLQ source/tests/CLI/topology added here. Current malformed/missing prompts still log/ack; ordinary FAILED jobs stay in DB history. |
 
 ## What remains
 
-- Missing features: runtime timeout enforcement and a poison-message DLQ.
-- Concrete planning gap: runtime timeout policy and implementation spec.
-- Verification gap: simultaneous execution by at least two live worker processes.
+- Poison-message DLQ remains unimplemented by explicit user instruction; its agreed specification is ready for a new session. Runtime timeouts and the two-worker proof passed the complete changed-source gate.
+- DLQ policies/seams are accepted in its specification; autoscaler policy remains unresolved and implementation explicitly deferred.
+- Simultaneous two-live-worker verification gap closed by targeted gate proof; full isolated regression passed (129 tests in 304.92s, Ruff, query plans, composed journeys/restart and independent cleanup).
 - Existing requirement qualifications: bounded graceful shutdown and the accepted
   native returned-message priority exception. Neither is a new agreement.
 - Queue-load autoscaling is outside all three assignment lists; multiple-worker
@@ -109,3 +109,13 @@ JSON output, preserving legacy fields. Verification is recorded in the job-log t
 
 JobLog verification: full isolated gate exited 0, 128 tests in 310.03s plus Ruff,
 Compose/restart/cleanup; targeted output tests passed 2/2 after deliberate red.
+
+
+## Current gap-session evidence — 2026-12-04
+
+The earlier audit header is historical. Fresh changed-source gate
+`queuekit-spec06-990e6d269994`, `python3 scripts/check-spec06.py`, exited 0:
+**140 passed in 403.71s**, Ruff lint/format, query plans, spec 01–06 Compose
+journeys/restart plus runtime timeout/successful retry and independently verified
+cleanup. Runtime/test source stayed unchanged after the gate. No frontend-specific
+checks rerun. No DLQ/autoscaling evidence claimed; both are explicitly unimplemented.
