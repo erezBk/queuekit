@@ -369,41 +369,107 @@ There is no per-job API override or lifetime deadline across retries.
 python3 scripts/check-gaps.py tests/test_timeouts.py
 ```
 
-## Architecture and current limits
+## Architecture
 
-Immediate submission commits the job and one outbox intent together. Future submission
-commits only a scheduled row. A separate maintenance scheduler locks up to 20 due
-rows with SKIP LOCKED, rechecks DB wall time after locking, and atomically promotes
-each to pending with an intent. Its independent supervised task continues during
-broker outages. Unique-key INSERT
-arbitrates concurrent keys; a separate fresh SELECT compares original input using
-JSONB equality and UTC-normalized original schedule. Mutable eligibility time is
-never used as original input. PostgreSQL is the authority; API submission does not
-contact RabbitMQ.
+```mermaid
+flowchart TB
+    dashboard["Admin dashboard · Vue 3 / TypeScript"]
+    api["FastAPI API · jobs, workloads, health / SSE"]
+    health["Diagnostic probe subprocess · read-only"]
+    db[("PostgreSQL · lifecycle authority<br/>Jobs, attempts, outbox, workers, workload receipts")]
+    queue[("RabbitMQ · durable quorum queue<br/>Job-ID prompts")]
 
-One maintenance publisher orders outstanding intents by priority, creation time
-and ID, sends persistent mandatory prompts to the durable quorum queue and marks
-them only after positive routing/confirmation. An uncertain send/mark can duplicate
-prompts. Each worker uses idle-only `basic.get`, then locks the job to claim it and
-insert an attempt in one transaction. It acknowledges before its mock action;
-acknowledgement failure does not erase valid DB ownership. All renewals/completion
-and uncertain-write reconciliation lock that same job row and check ownership
-against a wall-clock sample taken after lock acquisition. Completion saves job and
-attempt outcome together. A local monotonic deadline conservatively bounds work.
+    subgraph maintenance["Maintenance process · independent supervised tasks"]
+        publisher["Outbox publisher"]
+        scheduler["Due scheduler"]
+        recovery["Expired-claim recovery"]
+    end
 
-All four types support immediate and future schedules. Invalid fields/types/JSON/keys/UUIDs use the agreed
-`422 validation_error` envelope. Strings must be valid Unicode without NUL, because
-PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
-or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
+    subgraph workers["Worker processes · scale independently"]
+        worker["Claim / acknowledge · execute mock action<br/>Renew lease · checkpoint / finalize · report presence"]
+    end
 
-Worker presence and diagnostic `/health` are implemented. Independent maintenance scans expired
-claims every 5s by default. Each transition locks and rechecks the scanned token and
-DB expiry, records `lease_expired` in matching history and schedules backoff or marks
-exhaustion. Recovery preserves charged attempts and creates no immediate intent.
-The scheduler alone promotes eligible retries. Unexpected maintenance/heartbeat
-faults fail the role visibly; expected outages retry. Uncertain renewal pauses local
-progress until a fresh locked ownership confirmation. No exactly-once external effects, PENDING prompt-
-loss repair, HA, DLQ or fairness/aging guarantee is claimed. Worker identity rows support attempt history and bounded reported presence; stale rows are retained.
+    dashboard -->|"HTTP commands / queries"| api
+    api -->|"Responses / health SSE"| dashboard
+    api <-->|"Accept jobs atomically / query / cancel / retry"| db
+    api -->|"Collect diagnostic health"| health
+    health -.->|"Observe jobs, outbox, worker presence"| db
+    health -.->|"Inspect dependency / queue depth"| queue
+    scheduler <-->|"Promote due jobs + create outbox intents"| db
+    recovery <-->|"Recheck expired leases / schedule retry or fail"| db
+    db -->|"Outstanding outbox intents"| publisher
+    publisher -->|"Persistent prompts / routing + publisher confirms"| queue
+    publisher -->|"Mark confirmed intents published"| db
+    worker <-->|"Pull when idle / acknowledge delivery"| queue
+    worker <-->|"Claim, lease, attempts, results, progress, presence"| db
+```
+
+- **API and durable acceptance:** PostgreSQL owns job lifecycle state. Immediate
+  submission commits the job and its outbox intent together; future submission
+  commits a scheduled job. API submission does not contact RabbitMQ. Workload
+  bursts atomically commit all jobs, publication intents and a durable receipt.
+- **Idempotency:** A unique-key insert arbitrates concurrent keyed submissions.
+  A fresh read compares original input using JSONB equality and the UTC-normalized
+  original schedule; mutable eligibility time is never treated as original input.
+- **Maintenance:** One process supervises three independent tasks. Expected
+  dependency outages retry; unexpected task failures fail the role visibly.
+  Broker outages do not block DB-only scheduling or recovery.
+  - **Due scheduler:** Locks up to 20 due jobs with `SKIP LOCKED`, rechecks DB wall
+    time after locking, and atomically promotes eligible jobs to pending with an
+    outbox intent. Initial schedules and automatic retry backoff share this path.
+  - **Outbox publisher:** Orders outstanding intents by priority, creation time
+    and ID. Sends persistent mandatory prompts to RabbitMQ and marks intents
+    published only after positive routing/confirmation. Uncertain sends or marks
+    can produce duplicate prompts.
+  - **Expired-claim recovery:** Scans expired claims every five seconds by default.
+    Each transition locks the job and rechecks its token and DB expiry, records
+    `lease_expired` in matching attempt history, and schedules backoff or marks
+    exhaustion. Attempts stay charged. Recovery creates no immediate intent;
+    the scheduler later promotes eligible retries.
+- **Execution workers:** Each worker pulls with `basic.get` only while idle, then
+  locks the job to claim it and insert an attempt in one transaction. It
+  acknowledges before executing the mock action; acknowledgement failure does not
+  erase valid DB ownership. Stale or duplicate prompts cannot authorize execution.
+- **Ownership and outcomes:** Renewals, completion and uncertain-write
+  reconciliation lock the same job row and check ownership against DB wall time
+  sampled after locking. Completion saves job and attempt outcomes together.
+  Conservative local monotonic deadlines bound work; uncertain renewal pauses
+  execution until fresh locked ownership confirmation.
+- **Job types and progress:** Email, webhook, report and batch jobs support
+  immediate and future schedules. Batch workers persist completed-prefix
+  checkpoints; automatic retry resumes progress and manual retry resets it.
+- **Dashboard and diagnostics:** The dashboard uses HTTP job controls and health
+  SSE. Workers report presence independently of leases. A read-only diagnostic
+  subprocess observes PostgreSQL and RabbitMQ for `/health`; presence and health
+  observations do not authorize execution or repair work.
+- **API validation:** Invalid fields, types, JSON, keys and UUIDs use the agreed
+  `422 validation_error` envelope. Strings must be valid Unicode without NUL for
+  PostgreSQL JSONB storage. Missing jobs return `404 job_not_found`.
+
+## Known limitations
+
+- **Mock actions:** Email, webhook, report and batch actions simulate work;
+  webhooks make no outbound HTTP calls and reports generate no files.
+- **External effects:** No exactly-once guarantee. An action may repeat after a
+  crash, including a batch item whose checkpoint did not commit.
+- **Delivery repair:** Outstanding outbox intents are retried, but there is no
+  repair for a lost prompt after its intent has been marked published while the
+  job remains pending.
+- **Availability and ordering:** No HA, multiple-maintenance-instance support,
+  dead-letter queue (DLQ), or fairness/aging guarantee. Priority does not guarantee
+  strict execution or completion ordering across workers and redelivery paths.
+- **Input and listing bounds:** No general request-body or additional string-length
+  ceiling. Offset depth and payload bytes have no performance policy; concurrent
+  inserts and state changes can shift later listing pages.
+- **Retention:** Job history, idempotency bindings, workload receipts and stale
+  worker identity rows have no cleanup policy and can grow indefinitely.
+- **Runtime cancellation:** Async cancellation is cooperative; it cannot stop
+  blocking CPU code or undo issued effects. There is no per-job timeout override
+  or lifetime deadline across retries.
+- **Diagnostics and access:** Health is an observation, not a maintenance-progress
+  guarantee or production throughput promise. Logs go to stderr without durable
+  audit storage or a retrieval API. The local reviewer dashboard has no
+  authentication.
 
 See [system design](docs/system-design.md), [assignment plan](docs/assignment-plan.md),
 [roadmap](docs/specs/README.md), [decisions](DECISIONS.md) and [AI usage](AI_USAGE.md).
