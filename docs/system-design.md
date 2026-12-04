@@ -988,3 +988,101 @@ listing/diagnostic query plans, all earlier composed journeys, production contex
 logs, retained restart and independent owned cleanup. See its completion record
 for the acceptance map, review fixes, commands and finite limitations. All required
 milestones are closed; optional/deferred features remain outside delivered scope.
+
+## Job Log model — structured output only
+
+Agreed 2026-12-04: use a structured Job Log model for logging, emitted through the
+existing JSON process output. Do not plan or implement application-owned log
+persistence: no job_logs table, database logging handler, storage pipeline,
+retention system or persisted-log retrieval API. This supersedes the earlier
+PostgreSQL storage proposal and all pending persistence planning.
+
+Logging remains best-effort diagnostic output; failures must not roll back job
+transitions, change business outcomes or cause action replay. Jobs and
+job_attempts remain authoritative. Docker/runtime collection of stderr remains
+external to the application. The accepted JobLog model is implemented for
+job-associated output, with UUID job_id, info/warning/error level, message, safe metadata and UTC timestamp.
+Existing event/severity and top-level context are retained for compatibility.
+Messages use stable event names. Non-job operational records keep their format.
+
+See [job-log discussion](design-questions/11-job-logs.md).
+
+
+## Gap implementation work — 2026-12-04
+
+User explicitly authorized two-worker proof, runtime timeouts, poison-message DLQ
+and local Compose autoscaling, in that order, with material policies still requiring
+agreement. This supersedes earlier handoff-only/deferred authorization statements
+for these tasks, without accepting their proposals. Two-worker proof uses existing
+production execution and approved HTTP/Store/Broker/process gates; targeted check
+passed with two held owners and one successful attempt per job. Full isolated
+gate exited 0 (`queuekit-spec06-6eb58ed01819`): 129 tests in 304.92s, Ruff, query
+plans, spec 01–06 Compose journeys/restart and independent cleanup. Timeout policy is
+now accepted; DLQ and autoscaler decisions remain open. No persisted Job Logs.
+
+
+## Agreed runtime timeout policy — 2026-12-04
+
+User accepted a global positive finite per-attempt 60s default execution allowance
+(`QUEUEKIT_JOB_TIMEOUT_SECONDS`), starting at owned execution after claim/ack. Use
+monotonic elapsed time; include actions, batch checkpoints and outage pauses, but
+exclude queue waits, backoff and final saving/reconciliation. All batch items share
+the allowance; retries get a fresh allowance and resume the durable prefix. Expiry
+cancels cooperative execution and uses the existing conditional failure path with
+`execution_timeout`, attempt outcome `failed`, ordinary backoff/exhaustion and no
+refund. Lease/token authority, uncertain-write reconciliation and shorter drain/
+ownership bounds remain intact. Finalization uses existing bounds and may finish
+after the execution deadline. No API/schema change, hard CPU isolation, whole-job
+deadline or external-effect reversal. Implementation and complete isolated
+verification passed; see timeout completion evidence below.
+
+
+## DLQ classification agreement — 2026-12-04
+
+User accepted immediate quarantine only for malformed job-ID prompts and jobs
+reliably confirmed absent by PostgreSQL. Ordinary failures, execution timeouts and
+exhausted FAILED jobs use existing DB retry/history. Dependency errors do not
+classify poison. This supersedes baseline log/ack for those two poison cases once
+the feature is implemented. User also accepted persistent mandatory confirmed
+republish to separate durable quorum `<work-queue>.dlq` before original ack;
+uncertainty keeps original recoverable and post-confirm crash may duplicate
+quarantine. Existing work-queue arguments remain unchanged for retained-queue
+compatibility. Storage is accepted: original bytes plus allowlisted reason/source
+queue/UTC time/worker/original priority, no arbitrary-header copying or raw-body
+normal logs. Quarantine limits: 1,000 ready messages or 10 MiB body bytes,
+reject-publish, no TTL/eviction, with possible slight in-flight overshoot. Failed or
+oversized handoff retains original and may delay consumption. CLI scope is accepted:
+bounded metadata/size/digest inspection with raw-byte opt-in, explicit discard-next-N,
+no redrive/API/UI. Inspection returns reservations and may reorder; discard targets
+current next entries, not a snapshot. User accepted the bounded test-only transport
+post-confirm/pre-ack gate and real-service/CLI/restart verification scope; source
+still uses baseline dispositions until implementation.
+
+
+## Autoscaling explicitly deferred — 2026-12-04
+
+User redirected the initial four-task scope: do not implement autoscaling in this
+session. No controller/actuator policy, source, controls or tests were added. The
+host-side Compose controller proposal remains unaccepted in the scaling topic.
+Manual `--scale worker=2` support and its concurrency proof stand independently.
+
+
+## DLQ implementation deferred to a new session — 2026-12-04
+
+User explicitly redirected current scope to specification only: do not implement
+DLQ here; let a new session implement it. Accepted policies/seams remain agreed
+future behavior and are consolidated in [the handoff](gap-tasks/dlq.md). No DLQ
+runtime, tests, CLI or topology has been added. Current source still log/acks
+malformed and authoritatively missing prompts. This supersedes earlier plans to
+implement immediately after timeout verification.
+
+
+## Runtime timeout completion evidence — 2026-12-04
+
+Full isolated gate exited 0 in `queuekit-spec06-990e6d269994`: 140 tests in 403.71s,
+Ruff lint/format (59 files), query plans, all earlier Compose journeys/restart,
+renewable action timeout/successful retry and independent success/failure cleanup.
+Eleven targeted timeout checks also passed (8 in 58.22s, 3 in 27.27s) after initial
+red/green; see [timeout record](nice-to-have/job-timeouts.md#completion-evidence--2026-12-04).
+Runtime/test source unchanged after gate. No frontend checks rerun. DLQ/autoscaling
+remain unimplemented by explicit deferral; DLQ specification/seams are agreed.

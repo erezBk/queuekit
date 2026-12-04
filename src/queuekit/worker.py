@@ -24,6 +24,13 @@ class SimulatedFailure(Exception):
     error = {"code": "simulated_failure", "message": "Mock webhook failed."}
 
 
+class ExecutionTimeout(Exception):
+    error = {
+        "code": "execution_timeout",
+        "message": "Job execution exceeded its runtime limit.",
+    }
+
+
 class Worker:
     def __init__(self, settings, stop, *, webhook_outcome=None):
         self.settings, self.stop = settings, stop
@@ -256,14 +263,30 @@ class Worker:
                 return False
             await asyncio.sleep(self.settings.retry_interval)
 
+    async def timed_action(self, job, token):
+        # Keep this timer inside execution, outside finalization/reconciliation.
+        # A DB operation's own TimeoutError is not an execution timeout.
+        deadline = asyncio.get_running_loop().time() + self.settings.job_timeout_seconds
+        budget = asyncio.timeout_at(deadline)
+        try:
+            async with budget:
+                result = await (self.batch(job, token) if job.type == "batch" else self.action(job))
+                # Reject late completion even if a delayed event loop has not yet
+                # delivered the timer's cancellation callback.
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise ExecutionTimeout
+                return result
+        except TimeoutError:
+            if budget.expired():
+                raise ExecutionTimeout from None
+            raise
+
     async def execute(self, job, token):
         job_id = job.id
         self.outage_deadline = None
         self.ready.set()
         heartbeat = asyncio.create_task(self.heartbeat(job_id, token))
-        action = asyncio.create_task(
-            self.batch(job, token) if job.type == "batch" else self.action(job)
-        )
+        action = asyncio.create_task(self.timed_action(job, token))
         watchdog = asyncio.create_task(self.watch_lease())
         finalization = None
         try:
@@ -279,7 +302,7 @@ class Worker:
             failed = False
             try:
                 result = await action
-            except SimulatedFailure as exc:
+            except (SimulatedFailure, ExecutionTimeout) as exc:
                 result, failed = exc.error, True
             finalization = asyncio.create_task(self.finalize(job_id, token, result, failed=failed))
             done, _ = await asyncio.wait(

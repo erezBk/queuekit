@@ -29,7 +29,7 @@ visible rather than being represented as unrestricted strict ordering.
 | --- | --- | --- |
 | Scheduled jobs | Implemented | Shared durable scheduling for initial future jobs and retries; tests/test_scheduling.py and test_schedule_http.py. |
 | Worker crash recovery | Implemented | Renewable leases, per-claim tokens, independent expired-claim recovery, retry/exhaustion. tests/test_recovery.py and test_recovery_process.py; spec 04 composed journey. |
-| Structured JSON logging with job context | Implemented as process output; optional Job Log model absent | src/queuekit/runtime.py formatter and role events emit JSON to stderr, not a DB log model. tests/test_logging.py observes actual worker output including job/worker/attempt context; spec 06 verifies all roles. This covers the logging wording, not the separate recommended data-model entry. |
+| Structured JSON logging with job context | Implemented, including structured JobLog model | src/queuekit/runtime.py formatter and role events emit JSON to stderr, not a DB log model. tests/test_logging.py observes actual worker output including job/worker/attempt context; spec 06 verifies all roles. Job-associated records now use the five-field JobLog output model; persistence is explicitly excluded. |
 | Graceful shutdown: finish current job before exit | Implemented with bounded behavior | Signals stop new receives and allow active work to finish with renewals for up to 15s by default. After the bound, local work is cancelled and durable lease recovery takes over. tests/test_recovery_process.py covers both successful completion and bound-exceeded abandonment. This does not guarantee every arbitrarily long job finishes before exit, so it is qualified against the assignment's literal wording. |
 | Health endpoint with queue statistics | Implemented | GET /health reports dependency status, broker ready depth, job counts, outbox count and fresh worker modes; tests/test_health.py/test_presence.py and spec 06. |
 
@@ -41,22 +41,22 @@ discovered unplanned feature.
 
 | Assignment item | Current coverage | Planning / evidence |
 | --- | --- | --- |
-| Multiple concurrent workers | Implemented capability; process-level verification gap | Independent shared-queue workers and atomic DB claims support multiple processes. test_persistence.py races two worker identities and proves one owner per job. Compose defaults to one worker. No dedicated two-live-worker simultaneous-job execution test/demo was found; no autoscaler exists or is required by this item. |
+| Multiple concurrent workers | Implemented and targeted process proof passed | `test_recovery_process.py` holds two different jobs simultaneously with distinct worker owners and one successful attempt each, with third prompt broker-selectable. Isolated targeted run: 1 passed in 9.21s; full changed-source gate passed: 129 tests in 304.92s, Ruff, query plans, composed journeys/restart and independent cleanup. Compose supports `--scale worker=2`; autoscaling remains separate work. |
 | Batch progress | Implemented | Durable ordered checkpoints, percentage in GET/list, completion summary, automatic resume and manual reset. tests/test_batches.py, test_batch_http.py and test_batch_process.py; spec 05. |
-| Job timeout enforcement | Not implemented; no concrete design/spec | Renewals let a healthy long-running handler continue indefinitely. Lease, DB/broker, outage and shutdown bounds are not an execution timeout. The feature had only been mentioned/excluded, without a dedicated backlog note; now tracked in nice-to-have/job-timeouts.md. Duration, per-attempt versus total-job scope, cancellation/isolation, error and retry behavior remain unselected. |
-| Dead letter queue for poison messages | Not implemented; deferred design backlog | nice-to-have/dlq.md already records candidate cases, handoff, redelivery, retention and redrive questions. No accepted implementation spec. Broker has no DLX configuration; malformed prompts are logged/acknowledged. Persisted exhausted FAILED jobs are not a poison-message DLQ. |
+| Job timeout enforcement | Implemented and verified | Accepted configurable 60s per-attempt monotonic execution budget; existing failure/retry/exhaustion with `execution_timeout`, lease authority and batch progress retained. Eleven real HTTP/process/Store/wire checks passed, including renewal, DB pauses, completion/checkpoint COMMIT uncertainty and drain/ownership precedence. Finalization remains separately bounded. Full isolated gate: 140 tests in 403.71s, Ruff/query plans/Compose timeout-retry/restart/cleanup passed. |
+| Dead letter queue for poison messages | Agreed specification; implementation explicitly deferred to a new session | `gap-tasks/dlq.md` consolidates accepted poison scope, confirmed republish, retained-queue compatibility, bounds, metadata, CLI and verification controls. No DLQ source/tests/CLI/topology added here. Current malformed/missing prompts still log/ack; ordinary FAILED jobs stay in DB history. |
 
 ## What remains
 
-- Missing features: runtime timeout enforcement and a poison-message DLQ.
-- Concrete planning gap: runtime timeout policy and implementation spec.
-- Verification gap: simultaneous execution by at least two live worker processes.
+- Poison-message DLQ remains unimplemented by explicit user instruction; its agreed specification is ready for a new session. Runtime timeouts and the two-worker proof passed the complete changed-source gate.
+- DLQ policies/seams are accepted in its specification; autoscaler policy remains unresolved and implementation explicitly deferred.
+- Simultaneous two-live-worker verification gap closed by targeted gate proof; full isolated regression passed (129 tests in 304.92s, Ruff, query plans, composed journeys/restart and independent cleanup).
 - Existing requirement qualifications: bounded graceful shutdown and the accepted
   native returned-message priority exception. Neither is a new agreement.
 - Queue-load autoscaling is outside all three assignment lists; multiple-worker
   support does not imply automatic capacity management.
 
-## Job Log clarification — 2026-12-04
+## Job Log clarification — historical before implementation
 
 The PDF's Data Model section (pages 4–5) recommends an optional Job Log containing
 an associated job, level, message/metadata and timestamp. **That model is not
@@ -73,10 +73,49 @@ The JSON logging should-have does not explicitly mandate a DB table or reference
 the Job Log model. Treating process JSON output as satisfying that wording is our
 interpretation; it does not establish that the recommended Job Log model is done.
 The earlier chat summary omitted this additional optional gap. It is now tracked
-in [persistent job logs](nice-to-have/job-logs.md); no design or implementation is
+in [Job Log model](nice-to-have/job-logs.md); no design or implementation is
 accepted by this clarification. A log retrieval API is a possible design choice,
 not an explicit assignment requirement.
 
 See [spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations)
 and [client evidence](design-questions/10-client-app.md#verification-evidence--2026-12-04)
 for the prior executed gates and their limitations.
+
+## Persistence is not an explicit requirement — 2026-12-04
+
+Rechecked the original PDF at the user's request. Pages 4–5 put Job Log under
+Data Model, mark it optional but recommended, and list associated job, level,
+message/metadata and timestamp. Page 6 requests structured JSON logging with job
+context. Neither passage explicitly requires persisting logs, a database table,
+a retention period or a log retrieval API. The relational database requirement
+explicitly concerns job persistence.
+
+Persistent PostgreSQL job_logs is an architectural proposal inferred from the
+Data Model placement, not a stated assignment requirement. A missing table alone
+must not be treated as proof of noncompliance. Existing structured output already
+contains the recommended categories of information when job context is available;
+whether to add durable per-job storage is an optional scope choice. The user has
+not accepted the storage destination. The accepted failure-isolation policy still
+stands if durable logging is pursued.
+
+## Final logging scope — 2026-12-04
+
+User selected a structured Job Log model for existing JSON process output and
+explicitly excluded all planning/implementation of application log persistence.
+This supersedes the storage proposals and open storage questions above. No DB
+log table, storage pipeline, retention or persisted-log retrieval is a gap in the
+selected scope. The dedicated structured JobLog model is now implemented for job-associated
+JSON output, preserving legacy fields. Verification is recorded in the job-log topic.
+
+JobLog verification: full isolated gate exited 0, 128 tests in 310.03s plus Ruff,
+Compose/restart/cleanup; targeted output tests passed 2/2 after deliberate red.
+
+
+## Current gap-session evidence — 2026-12-04
+
+The earlier audit header is historical. Fresh changed-source gate
+`queuekit-spec06-990e6d269994`, `python3 scripts/check-spec06.py`, exited 0:
+**140 passed in 403.71s**, Ruff lint/format, query plans, spec 01–06 Compose
+journeys/restart plus runtime timeout/successful retry and independently verified
+cleanup. Runtime/test source stayed unchanged after the gate. No frontend-specific
+checks rerun. No DLQ/autoscaling evidence claimed; both are explicitly unimplemented.

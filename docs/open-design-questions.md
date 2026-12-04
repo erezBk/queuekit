@@ -1,11 +1,46 @@
 # Open Design Questions
 
+## Current gap implementation — 2026-12-04
+
+User initially authorized all four tasks sequentially, then explicitly deferred
+autoscaling and then DLQ implementation for this session; DLQ scope is its agreed
+future-session specification only. Two-worker proof and its full
+gate passed. Timeout policy is now explicitly accepted: configurable 60s per-attempt
+monotonic budget over actions/checkpoints/outage pauses, excluding finalization;
+normal `execution_timeout` failure/retry/exhaustion with lease authority retained.
+Implemented and complete gate passed (140 tests in 403.71s plus Compose/cleanup); see [timeout agreement](nice-to-have/job-timeouts.md#agreement--2026-12-04).
+DLQ classification is accepted: immediately quarantine malformed prompts and
+PostgreSQL-confirmed missing jobs only, excluding ordinary failures/exhaustion and
+dependency outages. Handoff accepted: persistent mandatory confirmed
+republish to separate durable quorum `<work-queue>.dlq`, then original ack; allow
+duplicate quarantine after crash, preserve retained work-queue arguments. Storage
+accepted: allowlisted diagnostics plus original bytes, 1,000 ready messages/
+10 MiB bodies with reject-publish, no TTL/eviction (slight quorum overshoot possible).
+Operator CLI scope accepted: bounded metadata inspection/raw bytes opt-in and
+explicit discard-next-N, no redrive/API/UI; inspection can reorder and discard is
+not snapshot-based. User accepted the new bounded post-confirm/pre-ack transport
+subprocess gate and verification scope. User then explicitly deferred DLQ
+implementation to a new session; use [the agreed specification](gap-tasks/dlq.md),
+without starting runtime/tests/topology here.
+Autoscaler owner/policy/verification choices remain unresolved and explicitly
+deferred for this session. The presented host-side controller was not accepted.
+
+## Gap implementation handoffs — 2026-12-04
+
+User requested task writeups for separate sessions, with no implementation this
+turn. See [handoff index](gap-tasks/README.md). The two-worker gate proof reuses
+existing capability. Timeout/DLQ policies remain unresolved. Autoscaling is an
+optional unaccepted proposal with process ownership, metric, hysteresis and safe
+scale-in choices; see [scaling discussion](design-questions/12-worker-scaling.md).
+
+
 ## Assignment coverage audit — 2026-12-04
 
-Follow-up: optional/recommended [persistent Job Log model](nice-to-have/job-logs.md)
-is absent and has no selected design/spec. Existing structured JSON process output
-does not implement that data model; see the audit's Job Log clarification. No new
-storage or runtime behavior is agreed.
+Current logging scope: structured Job Log model for existing JSON process output.
+User explicitly excludes planning/implementing persistence. The PostgreSQL proposal
+is superseded, not deferred. Fields are accepted and integrated with the existing formatter; see
+[Job Log topic](design-questions/11-job-logs.md#job-log-model--structured-output-only).
+Diagnostic failure isolation remains agreed.
 
 [Checklist audit](assignment-coverage.md): job runtime timeout enforcement is absent
 and has no selected policy/spec; its previously missing dedicated planning record

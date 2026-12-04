@@ -208,7 +208,7 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
             "-q",
             "-p",
             "no:cacheprovider",
-            timeout=360,
+            timeout=600,
         )
         compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "check", ".")
         compose("run", "--rm", "--no-deps", "-T", "app", "ruff", "format", "--check", ".")
@@ -277,6 +277,10 @@ def main(*, spec02=False, spec03=False, spec04=False, spec05=False, spec06=False
             from spec06_demo import run
 
             run(compose, http, refresh_api)
+
+            from timeouts_demo import run as timeout_demo
+
+            timeout_demo(compose, http)
 
         compose("stop", "-t", "10", "postgres", "rabbitmq")
         assert http("/health/live")[:2] == (200, {"status": "alive"})
