@@ -30,19 +30,88 @@ services:
       retries: 60
   app:
     build: .
-    environment:
+    image: ${QUEUEKIT_IMAGE:-queuekit-local}
+    init: true
+    environment: &application_environment
       PGHOST: postgres
       PGDATABASE: ${POSTGRES_DB:-queuekit}
       PGUSER: ${POSTGRES_USER:-queuekit}
       PGPASSWORD: ${POSTGRES_PASSWORD:-queuekit_local_db}
       RABBITMQ_USER: ${RABBITMQ_USER:-queuekit}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-queuekit_local_broker}
+      QUEUEKIT_QUEUE: ${QUEUEKIT_QUEUE:-queuekit.jobs}
+      QUEUEKIT_PRESENCE_INTERVAL: ${QUEUEKIT_PRESENCE_INTERVAL:-10}
+      QUEUEKIT_PRESENCE_STALE_SECONDS: ${QUEUEKIT_PRESENCE_STALE_SECONDS:-30}
+      QUEUEKIT_DB_TIMEOUT: ${QUEUEKIT_DB_TIMEOUT:-5}
+      QUEUEKIT_BROKER_TIMEOUT: ${QUEUEKIT_BROKER_TIMEOUT:-5}
+      QUEUEKIT_RETRY_INTERVAL: ${QUEUEKIT_RETRY_INTERVAL:-1}
+      QUEUEKIT_LEASE_SECONDS: ${QUEUEKIT_LEASE_SECONDS:-30}
+      QUEUEKIT_HEARTBEAT_SECONDS: ${QUEUEKIT_HEARTBEAT_SECONDS:-10}
+      QUEUEKIT_LEASE_MARGIN: ${QUEUEKIT_LEASE_MARGIN:-1}
+      QUEUEKIT_OUTAGE_WAIT: ${QUEUEKIT_OUTAGE_WAIT:-10}
+      QUEUEKIT_JOB_TIMEOUT_SECONDS: ${QUEUEKIT_JOB_TIMEOUT_SECONDS:-60}
+      QUEUEKIT_DRAIN_SECONDS: ${QUEUEKIT_DRAIN_SECONDS:-15}
+      QUEUEKIT_RECOVERY_INTERVAL: ${QUEUEKIT_RECOVERY_INTERVAL:-5}
+      QUEUEKIT_SCHEDULER_INTERVAL: ${QUEUEKIT_SCHEDULER_INTERVAL:-1}
+      QUEUEKIT_RETRY_BASE_SECONDS: ${QUEUEKIT_RETRY_BASE_SECONDS:-30}
+      QUEUEKIT_MAX_ATTEMPTS: ${QUEUEKIT_MAX_ATTEMPTS:-3}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
     profiles: [tools]
+  migrate:
+    image: ${QUEUEKIT_IMAGE:-queuekit-local}
+    init: true
+    environment: *application_environment
+    command: [python, -m, queuekit.migrate]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    image: ${QUEUEKIT_IMAGE:-queuekit-local}
+    init: true
+    environment: *application_environment
+    command: [uvicorn, queuekit.api:app, --host, 0.0.0.0, --port, '8000',
+              --timeout-graceful-shutdown, '15']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports: ['127.0.0.1:${QUEUEKIT_PORT:-8000}:8000']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    image: ${QUEUEKIT_IMAGE:-queuekit-local}
+    init: true
+    environment: *application_environment
+    command: [python, -m, queuekit.worker]
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+  maintenance:
+    image: ${QUEUEKIT_IMAGE:-queuekit-local}
+    init: true
+    environment: *application_environment
+    command: [python, -m, queuekit.maintenance]
+    stop_grace_period: 10s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  client:
+    build: ./client
+    profiles: [dashboard]
+    ports: ['127.0.0.1:${QUEUEKIT_CLIENT_PORT:-5173}:80']
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   rabbitmq_data:

@@ -459,3 +459,70 @@ an agreed scope change. Existing health cannot prove maintenance progress.
 User explicitly agreed to defer additional maintenance visibility after the PDF
 scope check, and redirected the next topic to priority before technology selection.
 Existing worker registry/health and maintenance supervision agreements remain intact.
+
+
+## Spec 01 protocol acceptance and implementation (2026-12-03)
+
+User accepted D1–D9 and the proposed real HTTP/persistence/transport seams and
+requested implementation, superseding historical unaccepted-protocol statements
+for this milestone. Claim/renew/complete and reconciliation share job-row locking and post-lock wall-clock sampling. Monotonic local budgets, conditional renewal after outages and bounded drain are implemented; expired-lease recovery remains spec 04. Reconciliation retains the attempted token and serializes with an in-flight COMMIT.
+See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
+Later feature implementation remains outside this acceptance.
+
+## Spec 04 planning draft (2026-12-03)
+
+[Spec 04](../specs/04-recover-safely-from-failures.md) now proposes concrete recovery
+selection/serialization, safe error summaries, configuration, renewal reconciliation,
+supervision/drain and verification controls. D1–D6 remain unaccepted; no implementation
+is authorized. Review D1 first: bounded expiry-ordered candidate scan, retaining each
+observed token, followed by separate job-locked transactions and post-lock DB time.
+This avoids holding a batch through one commit at the cost of extra round trips;
+stale candidates confer no right to change a renewed or later claim. Existing spec
+01 timing/ownership and spec 02 retry agreements remain authoritative.
+
+## Spec 04 implementation authorization and resolution (2026-12-03)
+
+The user’s direct implementation request supersedes the draft review-only handoff
+above. D1–D6 and the documented verification scope are authorized. Recovery selects
+bounded expiry/id-ordered id/token hints, then rechecks each in its own transaction
+under the job lock and post-lock DB wall time. Exact unresolved history and summary
+transition together; no attempt refund/increment or immediate publication intent.
+This keeps locks short, accepting extra round trips and load-dependent latency.
+
+Recovery is the third independent supervised maintenance loop (default 5s), so
+publisher reconnect cannot stall DB-only work. Missing history or unexpected task
+failure fails the whole role visibly. Renewal ambiguity now pauses readiness and
+uses original-token locked reconciliation before progression; connectivity alone
+cannot prove ownership. Existing conservative monotonic leases and bounded drain
+remain, with heartbeat + DB timeout validation and a stop recheck before receive.
+See spec 04 for checks and finite coverage; monitoring the monitor, HA, PENDING
+repair and exactly-once effects remain outside scope.
+
+
+## Spec 06 operational implementation resolution — 2026-12-03
+
+The user requested implementation and explicitly approved D1–D6 plus expanded
+real-service/process/log/wire-fault seams. Concrete configuration and protocols
+are now implemented; see [spec 06](../specs/06-operate-and-submit-the-system.md)
+for final evidence and limits. Renewal and pre-receive availability stay separate
+from presence. One supervised writer serializes periodic/mode-triggered reports;
+confirm DB time before each UPSERT and accept only a newer sample, so an uncertain
+older server-side write cannot overwrite later mode. Preserve started_at and stale
+rows/history. Socket-close before query cancellation keeps best-effort reporting
+inside drain; idle exit permits up to 0.2s within that existing deadline.
+
+Follow the [exact API model](09-api-contract.md#health): fresh idle/busy/draining
+counts, without the older prose's extra total; clients may derive totals. Report
+interval defaults 10s and staleness 30s (strict age < threshold), validated separately
+from ownership. A single five-second collection per API process shares one transient
+probe child, with read-only DB/passive queue reads and no historical cache. Kill/reap
+isolates client cancellation cleanup; hold the slot until reaping, returning unknown
+promptly to cleanup callers. README/API topic define exact reason vocabulary and
+1s SQL/lock, 2s connect/broker-envelope and 1s passive/close limits. Driver and OS
+scheduling limits, stale reports and independent observation times remain explicit.
+
+Liveness alone probes the API container. Broker outage does not reject a DB/outbox
+submission. Application role logs are contextual JSON; server/client/service output
+is separately documented. Maintenance-progress monitoring, history retention/deletion,
+PENDING repair and real external-effect idempotency remain deferred.

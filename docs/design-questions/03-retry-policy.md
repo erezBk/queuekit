@@ -370,3 +370,32 @@ Earlier entries marking those questions open are historical. Durable original-in
 representation (including any schema change), concurrent SQL protocol, numeric size
 limits, DB clock details and historical attempt exposure remain open. No implementation
 authorized; automatic/manual retry and ownership invariants remain unchanged.
+
+## Spec 02 concrete implementation
+
+User approved spec 02 D1–D6 and verification controls on 2026-12-03. The implemented
+failure transaction locks job before DB wall-time sampling, validates current
+unexpired ownership and unresolved matching cycle/attempt, and atomically records
+history plus scheduled/failed summary. Default deadlines are outcome_recorded_at
++30s / +60s, with a configurable finite positive base and multiplier 2, no jitter.
+Stored budgets survive configuration/manual retry; future failures use current delay
+configuration. Startup checks representability for new-job budgets; legacy deadline
+overflow rolls back safely. No schema expansion or policy snapshot was added.
+
+Manual retry serializes FAILED/expected-cycle checks with increment/reset/outbox,
+retaining original input/budget/history and resetting batch checkpoint when present.
+Ambiguous retry requests return 503 and preserve the original expected cycle if
+resent. Failure reconciliation locks before history and recognizes recorded outcomes
+after later state changes; it never reruns the action. Unconfirmed reconciliation
+permits no further failure write. The scheduler is an independent maintenance task,
+using bounded locked due batches. Recovery remains spec 04. See spec 02 for evidence.
+
+## Spec 04 recovery uses the same retry persistence
+
+Authorized by the user’s 2026-12-03 implementation request. Expired recovery and
+owner failure share the concrete history/summary/backoff write after separate
+eligibility checks. Recovery records lease_expired, never charges/refunds an attempt,
+and preserves checkpoint/start time/input/budget. Backoff starts at the post-lock
+recovery DB sample (30s/60s defaults), with no intent until scheduler promotion.
+Exhaustion records FAILED/finished_at at that same sample and preserves terminal
+available_at. Guarded manual retry still grants a new cycle, preserving old history.

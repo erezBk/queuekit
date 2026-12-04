@@ -1,0 +1,326 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --color-page: #f5f6fa;
+  --color-brand: #5556d9;
+  --color-muted: #748096;
+  --color-line: #e7eaf1;
+  --color-surface-alt: #f7f8fc;
+  --color-surface: #ffffff;
+  --color-ink: #1e293b;
+  --color-secondary: #475569;
+  --color-faint: #94a3b8;
+  --color-track: #e9edf4;
+  --color-on-brand: #ffffff;
+  --color-brand-hover: #4338ca;
+  --color-brand-soft: #eef2ff;
+  --color-brand-border: #e0e7ff;
+  --color-brand-text: #3730a3;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-cancelled: #9a3412;
+  --color-cancelled-soft: #fff7ed;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #fafbfe;
+  --canvas-dot: #dce1ed;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-page: #0e121c;
+  --color-surface: #181e2b;
+  --color-surface-alt: #121925;
+  --color-ink: #e6ebf5;
+  --color-secondary: #bbc6da;
+  --color-faint: #8592aa;
+  --color-muted: #9ba9bf;
+  --color-line: #2b3548;
+  --color-track: #303c52;
+  --color-brand: #8183ff;
+  --color-brand-hover: #9799ff;
+  --color-on-brand: #11152e;
+  --color-brand-soft: #252744;
+  --color-brand-border: #3b406b;
+  --color-brand-text: #b5bcff;
+  --color-success: #77dfba;
+  --color-success-soft: #15352e;
+  --color-success-border: #285346;
+  --color-danger: #fca9a9;
+  --color-danger-soft: #3b252c;
+  --color-warning: #f2cc87;
+  --color-warning-soft: #382f21;
+  --color-cancelled: #f6bb93;
+  --color-cancelled-soft: #3a2b25;
+  --canvas: #111824;
+  --canvas-dot: #28344b;
+}
+
+@layer base {
+  body {
+    @apply m-0 bg-page font-sans text-sm text-ink antialiased;
+  }
+  button,
+  select,
+  input,
+  textarea {
+    font: inherit;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+  button:disabled {
+    @apply cursor-not-allowed opacity-45;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-brand;
+  }
+  input,
+  select,
+  textarea {
+    @apply min-w-0;
+  }
+  input,
+  select {
+    color-scheme: inherit;
+  }
+  ::selection {
+    @apply bg-brand-soft;
+  }
+}
+
+@layer components {
+  .app-header {
+    @apply sticky top-0 z-30 border-b border-line bg-surface;
+  }
+  .brand-mark {
+    @apply flex size-8 items-center justify-center rounded-lg bg-brand text-on-brand shadow-sm;
+  }
+  .button-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-on-brand shadow-sm transition-colors hover:bg-brand-hover disabled:hover:bg-brand;
+  }
+  .icon-button {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted transition-colors hover:border-line hover:bg-surface-alt;
+  }
+  .system-canvas {
+    @apply rounded-2xl border border-line p-5 sm:p-6;
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--canvas-dot) 0.8px, transparent 0.8px);
+    background-size: 18px 18px;
+  }
+  .system-node {
+    @apply min-w-0 rounded-xl border border-line bg-surface p-5;
+    box-shadow:
+      0 2px 3px #28334f03,
+      0 8px 18px #28334f03;
+  }
+  .node-title {
+    @apply flex min-w-0 items-center gap-3;
+  }
+  .node-title h3 {
+    @apply text-[13px] font-semibold;
+  }
+  .node-title p {
+    @apply mt-0.5 text-[11px] text-muted;
+  }
+  .node-icon {
+    @apply flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand;
+  }
+  .metric {
+    @apply text-[32px] font-semibold leading-none tracking-tight tabular-nums;
+  }
+  .node-footer {
+    @apply mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[10px] text-muted;
+  }
+  .topology {
+    @apply relative my-5 grid gap-x-14 gap-y-16 px-5 md:grid-cols-3 md:px-0;
+  }
+  .topology-lines {
+    @apply pointer-events-none absolute inset-0 h-full w-full overflow-visible text-faint;
+  }
+  .topology .system-node {
+    @apply relative;
+  }
+  @media (min-width: 768px) {
+    .topology [data-part='database'] {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .topology [data-part='workers'] {
+      grid-column: 3;
+      grid-row: 2;
+    }
+  }
+  .live-dot {
+    @apply size-1.5 rounded-full;
+  }
+  .stream-badge {
+    @apply flex items-center gap-1.5 rounded-full border border-brand-border bg-surface px-2.5 py-1 text-[10px] font-medium text-brand;
+  }
+  .dependency {
+    @apply inline-flex shrink-0 items-center rounded-full bg-track px-2 py-0.5 text-[10px] capitalize text-muted;
+  }
+  .dependency.up {
+    @apply bg-success-soft text-success;
+  }
+  .dependency.down {
+    @apply bg-danger-soft text-danger;
+  }
+  .diagnostic {
+    @apply mt-2 text-[11px] text-warning;
+  }
+  .count-scheduled {
+    @apply bg-slate-400;
+  }
+  .count-pending {
+    @apply bg-amber-400;
+  }
+  .count-processing {
+    @apply bg-brand;
+  }
+  .count-completed {
+    @apply bg-emerald-500;
+  }
+  .count-failed {
+    @apply bg-red-500;
+  }
+  .count-cancelled {
+    @apply bg-orange-400;
+  }
+  .jobs-panel {
+    @apply relative overflow-hidden rounded-2xl border border-line bg-surface;
+    box-shadow: 0 3px 12px #28334f03;
+  }
+  .compact-select {
+    @apply rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-secondary;
+  }
+  .jobs-table {
+    @apply w-full whitespace-nowrap text-left text-xs;
+  }
+  .jobs-table th {
+    @apply border-y border-line bg-surface-alt px-4 py-2.5 text-[10px] font-medium uppercase tracking-wider text-muted;
+  }
+  .jobs-table td {
+    @apply border-t border-line px-4 py-4;
+  }
+  .jobs-table td:first-child,
+  .jobs-table th:first-child {
+    @apply pl-6;
+  }
+  .jobs-table td:last-child,
+  .jobs-table th:last-child {
+    @apply pr-6;
+  }
+  .jobs-table tbody tr {
+    @apply transition-colors hover:bg-surface-alt/70;
+  }
+  .table-action {
+    @apply inline-flex items-center justify-center gap-1 rounded-md border border-line bg-surface px-2 py-1.5 text-[11px] font-medium hover:bg-surface-alt;
+  }
+  .status-badge {
+    @apply inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-medium capitalize;
+  }
+  .status-pending {
+    @apply bg-warning-soft text-warning;
+  }
+  .status-scheduled {
+    @apply bg-track text-secondary;
+  }
+  .status-processing {
+    @apply bg-brand-soft text-brand-text;
+  }
+  .status-completed {
+    @apply bg-success-soft text-success;
+  }
+  .status-failed {
+    @apply bg-danger-soft text-danger;
+  }
+  .status-cancelled {
+    @apply bg-cancelled-soft text-cancelled;
+  }
+  .priority-mark {
+    @apply inline-flex h-3 items-end gap-[2px];
+  }
+  .priority-mark i {
+    @apply w-[3px] rounded-[1px] bg-track;
+  }
+  .priority-mark i:nth-child(1) {
+    height: 4px;
+  }
+  .priority-mark i:nth-child(2) {
+    height: 7px;
+  }
+  .priority-mark i:nth-child(3) {
+    height: 10px;
+  }
+  .priority-mark .active {
+    @apply bg-muted;
+  }
+  .priority-3 .active {
+    @apply bg-brand;
+  }
+  .modal {
+    @apply m-auto w-[calc(100%-32px)] max-w-xl overflow-auto rounded-2xl border border-line bg-surface p-0 text-ink shadow-2xl;
+    max-height: calc(100dvh - 40px);
+  }
+  .modal::backdrop {
+    background: #111a35a0;
+    backdrop-filter: blur(3px);
+  }
+  .field {
+    @apply flex min-w-0 flex-col gap-2 text-xs font-medium text-secondary;
+  }
+  .field input,
+  .field select,
+  .field textarea {
+    @apply w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm font-normal text-ink shadow-xs;
+  }
+  .field textarea {
+    @apply resize-y font-mono text-xs leading-relaxed;
+  }
+  .segmented {
+    @apply flex rounded-lg bg-surface-alt p-1;
+  }
+  .segmented button {
+    @apply flex-1 rounded-md px-3 py-2 text-xs font-medium text-muted;
+  }
+  .segmented button[aria-pressed='true'] {
+    @apply bg-surface text-brand shadow-sm;
+  }
+  .json-panel {
+    @apply max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-surface-alt p-3.5 font-mono text-xs leading-relaxed;
+  }
+}
+
+@media (pointer: coarse) {
+  .icon-button,
+  .table-action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .field input,
+  .field select,
+  .field textarea {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

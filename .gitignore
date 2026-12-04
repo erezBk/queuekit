@@ -20,3 +20,10 @@ local/
 
 # Local interview preparation
 /interview-prep/
+
+# Dashboard
+node_modules/
+client/dist/
+client/playwright-report/
+client/test-results/
+/output/playwright/

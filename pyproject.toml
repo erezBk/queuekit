@@ -21,3 +21,26 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff.per-file-target-version]
+"scripts/check-gaps.py" = "py311"
+"scripts/timeouts_demo.py" = "py311"
+"scripts/check-spec01.py" = "py311"
+"scripts/check-spec02.py" = "py311"
+"scripts/spec02_demo.py" = "py311"
+"scripts/check-spec03.py" = "py311"
+"scripts/spec03_demo.py" = "py311"
+
+"scripts/check-spec04.py" = "py311"
+"scripts/spec04_demo.py" = "py311"
+"scripts/check-spec05.py" = "py311"
+"scripts/spec05_demo.py" = "py311"
+
+"scripts/check-spec06.py" = "py311"
+"scripts/spec06_demo.py" = "py311"
+
+"scripts/check-cleanup.py" = "py311"

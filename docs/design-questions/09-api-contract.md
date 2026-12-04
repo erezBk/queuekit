@@ -21,6 +21,17 @@ the existing lifecycle, retry-cycle and health agreements.
 | Retry | POST /jobs/{id}/retry | 200 Job |
 | Health | GET /health | 200 healthy/degraded; 503 unavailable |
 | Agreed liveness | GET /health/live | 200 {"status":"alive"} |
+| Dashboard health stream | GET /health/stream | 200 text/event-stream, named health events |
+| Dashboard workload burst | POST /workloads | 201 receipt; 200 same-input replay |
+
+The dashboard extensions were directly authorized on 2026-12-04. Their concrete
+contracts and trade-offs are recorded in [the client topic](10-client-app.md#implementation-authorization--2026-12-04)
+and [README](../../README.md#admin-dashboard). SSE carries the exact Health JSON
+model, including unavailable observations, in event data. Workloads require a
+UUID request_id, strict per-type counts totaling 1–100 and optional priority 1–3;
+success returns request_id/total/job_ids/replayed. Receipt/jobs/outbox are atomic,
+same normalized input replays IDs, and changed input under the same UUID is 409.
+Existing single-job and health HTTP behavior remains as below.
 
 201 describes an already durably created resource, though execution is asynchronous;
 202 is an alternative. Command routes avoid arbitrary status PATCHes. Responses are
@@ -247,3 +258,100 @@ shared Job response used by submission, retrieval, listing, cancellation and ret
 Do not replace it with null, response time or a derived timestamp. Keep the accepted
 schema without an updated_at column. Existing lifecycle timestamps remain as agreed.
 This resolves the review conflict; no application implementation is authorized.
+
+
+## Spec 01 D1: temporary supported submissions proposal
+
+Status: accepted on 2026-12-03 with all spec 01 recommendations. Implementation authorized.
+
+Support immediate email only in spec 01. Validate the complete final-contract
+request (including type-specific payload) and Idempotency-Key before lookup.
+Malformed input retains 422 validation_error. A valid non-email type returns 422
+unsupported_job_type in the existing HTTP error envelope, before persistence.
+For email, arbitrate an existing key first: matching original input returns 200,
+different input returns 409, regardless of current scheduling eligibility.
+For new work, compare scheduled_at with DB time inside submission: a future
+schedule returns 422 unsupported_schedule with no job, key binding or intent.
+Omitted/null/past schedules are supported; preserve explicit original timestamps.
+No broker dependency is introduced for submission.
+
+This avoids accepting work without its handler/scheduler. Using dedicated codes
+lets callers distinguish a temporary release limitation from malformed input.
+Alternative: implement scheduler and all handlers now, expanding beyond spec 01;
+accepting unsupported work without them could strand jobs. These temporary errors
+must be removed as later milestones add support; the final API contract stands.
+
+Next discussion after agreement: D2 database serialization/clock protocol, followed
+by the remaining affected decisions and explicit behavioral-seam confirmation.
+
+
+### Spec 01 validation/storage implementation
+
+D1 was accepted with all spec 01 recommendations. HTTP/persistence/transport
+verification seams are accepted. Validation occurs before key lookup. JSON strings
+must be valid Unicode without NUL because PostgreSQL JSONB cannot represent those
+values; reject them with 422 validation_error rather than reporting DB unavailability.
+Nonfinite JSON numbers are invalid. No new body/string size ceiling is imposed.
+The final API still includes later job types/routes; their temporary rejection is
+specific to this incomplete release. See spec 01 for implementation evidence.
+
+## Spec 02 supported scope and retry errors
+
+Explicit implementation request and approval of spec 02 D1–D6/verification controls
+supersede spec 01's temporary future-schedule and webhook rejection. Email/webhook
+now accept immediate/future schedules. Report/batch stay unsupported until spec 05.
+POST /jobs/{id}/retry accepts only strict expected_retry_cycle >=1; acknowledged
+commit returns 200 full Job. Missing jobs return 404; stale/ineligible 409 includes
+current_status/current_retry_cycle; malformed UUID/body returns 422. Broker outage
+does not reject durable retry. DB-unavailable/unconfirmed POST retry returns 503
+with possible-commit guidance: GET current Job and retain the original expected
+cycle if resending. This intentionally neither replays old success nor silently
+refreshes the precondition. Scheduling/retry never change original key comparison.
+
+## Spec 03 accepted implementation refinements — 2026-12-03
+
+The user confirmed all D1–D5 recommendations and verification controls and requested
+implementation. GET /jobs now rejects unknown and repeated query keys, validates
+ASCII decimal integer text, and accepts all final status/type filters. The Store
+owns a single filtered created_at DESC/id DESC limit+1 query. Full Job serialization
+is shared with retrieval; no total/updated_at/ownership fields are added.
+
+POST cancel rejects any nonempty body, including {} and null, with the existing
+422 issues envelope. Under the job lock it preserves error, started_at, available_at,
+checkpoint and immutable/current-cycle fields, setting only status/finished_at and
+ensuring cleared ownership. Already cancelled is unchanged. Commit failure/uncertainty
+returns 503 with cancellation-specific possible-commit/GET/safe-resend guidance.
+No command receipt or request-internal reconciliation is added. Existing broker
+outages do not prevent a DB-acknowledged cancellation. See spec 03 for evidence.
+
+## Spec 05 implementation supersedes temporary type restrictions
+
+The user requested spec 05 implementation and separately confirmed expanded real
+verification seams on 2026-12-03. All four types now accept immediate/future schedules.
+Report returns only a mock file_url with null progress. Batch returns the agreed
+checkpoint-derived progress and full summary after conditional completion. Earlier
+unsupported report/batch release notes are historical. No new HTTP endpoint or model.
+
+## Spec 06 operational resolution — 2026-12-03
+
+D1–D6 and expanded real-service diagnostic seams were explicitly approved. The
+Health model above is exact: only fresh idle/busy/draining counts, no extra total.
+Top-level reasons, in stable order: database_unavailable, broker_unavailable,
+workers_unavailable (or no_active_workers), job_counts_unavailable,
+queue_depth_unavailable, outbox_count_unavailable, omitting reasons that do not apply.
+Section/dependency reasons are probe_timeout (deadline or SQL/lock timeout),
+probe_failed (confirmed failure), queue_missing (successful broker connection but
+passive destination absent), database_unavailable (dependent stats cannot run), or
+probe_cleanup (previous child is still being reaped). Success has null reason.
+Confirmed connectivity failure is down; timeout/indeterminate connectivity is unknown.
+
+Collection is shared per API process, never historically cached. Five-second parent
+deadline retains finished sections; unfinished values remain null/unknown. A transient
+probe child isolates driver cancellation: terminate/reap it and its sockets, keeping
+the slot occupied until cleanup; new callers during cleanup return unknown promptly.
+Read-only DB probes use 2s connect/1s statement/lock limits; broker uses a 2s envelope,
+1s passive inspection and 1s close allowance under the parent deadline. Tests use
+six-second HTTP/two-second socket-close tolerances for scheduling. These are finite
+local checks rather than a production latency guarantee. Worker staleness and report
+interval are QUEUEKIT_PRESENCE_STALE_SECONDS=30 and QUEUEKIT_PRESENCE_INTERVAL=10,
+validated positive/finite with report interval strictly below staleness.

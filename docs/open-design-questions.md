@@ -1,5 +1,81 @@
 # Open Design Questions
 
+## Current gap implementation — 2026-12-04
+
+User initially authorized all four tasks sequentially, then explicitly deferred
+autoscaling and then DLQ implementation for this session; DLQ scope is its agreed
+future-session specification only. Two-worker proof and its full
+gate passed. Timeout policy is now explicitly accepted: configurable 60s per-attempt
+monotonic budget over actions/checkpoints/outage pauses, excluding finalization;
+normal `execution_timeout` failure/retry/exhaustion with lease authority retained.
+Implemented and complete gate passed (140 tests in 403.71s plus Compose/cleanup); see [timeout agreement](nice-to-have/job-timeouts.md#agreement--2026-12-04).
+DLQ classification is accepted: immediately quarantine malformed prompts and
+PostgreSQL-confirmed missing jobs only, excluding ordinary failures/exhaustion and
+dependency outages. Handoff accepted: persistent mandatory confirmed
+republish to separate durable quorum `<work-queue>.dlq`, then original ack; allow
+duplicate quarantine after crash, preserve retained work-queue arguments. Storage
+accepted: allowlisted diagnostics plus original bytes, 1,000 ready messages/
+10 MiB bodies with reject-publish, no TTL/eviction (slight quorum overshoot possible).
+Operator CLI scope accepted: bounded metadata inspection/raw bytes opt-in and
+explicit discard-next-N, no redrive/API/UI; inspection can reorder and discard is
+not snapshot-based. User accepted the new bounded post-confirm/pre-ack transport
+subprocess gate and verification scope. User then explicitly deferred DLQ
+implementation to a new session; use [the agreed specification](gap-tasks/dlq.md),
+without starting runtime/tests/topology here.
+Autoscaler owner/policy/verification choices remain unresolved and explicitly
+deferred for this session. The presented host-side controller was not accepted.
+
+## Gap implementation handoffs — 2026-12-04
+
+User requested task writeups for separate sessions, with no implementation this
+turn. See [handoff index](gap-tasks/README.md). The two-worker gate proof reuses
+existing capability. Timeout/DLQ policies remain unresolved. Autoscaling is an
+optional unaccepted proposal with process ownership, metric, hysteresis and safe
+scale-in choices; see [scaling discussion](design-questions/12-worker-scaling.md).
+
+
+## Assignment coverage audit — 2026-12-04
+
+Current logging scope: structured Job Log model for existing JSON process output.
+User explicitly excludes planning/implementing persistence. The PostgreSQL proposal
+is superseded, not deferred. Fields are accepted and integrated with the existing formatter; see
+[Job Log topic](design-questions/11-job-logs.md#job-log-model--structured-output-only).
+Diagnostic failure isolation remains agreed.
+
+[Checklist audit](assignment-coverage.md): job runtime timeout enforcement is absent
+and has no selected policy/spec; its previously missing dedicated planning record
+is now [job timeouts](nice-to-have/job-timeouts.md). The existing [DLQ backlog](nice-to-have/dlq.md)
+remains deferred and unimplemented. Multiworker capability has atomic-claim evidence
+but no dedicated simultaneous two-live-worker execution demonstration was found.
+Bounded shutdown and native returned-message priority are existing qualifications,
+not new decisions. Autoscaling is outside the assignment lists and has no policy.
+The audit authorizes no application changes or new test seams.
+
+## Client workload burst follow-ups
+
+Resolved for the directly authorized dashboard implementation: cap 100,
+one priority per mix, UUID request identity, atomic receipt/jobs/outbox commit,
+same-input replay and changed-input conflict. No generator lifecycle or partial
+acceptance. Dedicated run-filter/history UI remains an optional future enhancement;
+the response already returns the generated job IDs. See the
+[client implementation record](design-questions/10-client-app.md#implementation-authorization--2026-12-04).
+
+## Current resolution override — specs 01–02
+
+On 2026-12-03 the user accepted all spec 01 recommendations and its proposed
+behavioral seams, authorizing incremental implementation. See the [concrete protocol
+record](specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+and [system design](system-design.md#spec-01-implementation-and-accepted-protocols).
+This supersedes older statements below that spec 01 SQL/transport protocols,
+timeout/drain defaults, cross-field constraints, UUID variant or seams remain open.
+Q1 and Q4 concrete mechanics are resolved through spec 02. The user explicitly
+approved spec 02 D1–D6 and verification controls on 2026-12-03; Q2 scheduler/failure/
+manual-retry mechanics are implemented as described in the resolution below.
+Expanded recovery/outage verification remains spec 04. Q3 stays deferred.
+D9 accepts an interim absence of a general body ceiling, without inventing limits.
+No job/worker/history cleanup is implemented. Full diagnostic health/presence and
+future external-effect idempotency policies remain open for their milestones.
+
 ## API contract agreed; implementation follow-ups open
 
 User accepted all six assignment APIs and input/output schemas together. See
@@ -20,7 +96,8 @@ questions from optional improvements.
 
 ## Q1. What happens to a queue message when its job cannot be claimed?
 
-Status: partially agreed. Acknowledge after confirmed successful claim commit,
+Status: resolved for spec 01, including concrete mechanics in the current resolution above.
+Acknowledge after confirmed successful claim commit,
 before handler execution, relying on database lease recovery and scheduler/outbox
 for retries when budget remains. See the [decision](design-questions/01-job-source-of-truth.md#follow-up-when-to-acknowledge-a-successfully-claimed-message).
 Also agreed: acknowledge a message confirmed from committed authoritative DB state
@@ -31,7 +108,7 @@ Only recovery handles lease expiry; consumers do not opportunistically recover.
 Acknowledgement failure after confirmed claim: retry once where safely supported,
 with bounded calls; otherwise log and proceed under valid ownership/lease. Success
 is not required for execution. See [decision](design-questions/01-job-source-of-truth.md#follow-up-acknowledgement-fails-after-a-confirmed-claim).
-Concrete DB/queue mechanics remain open before implementation.
+Concrete job-row locking, idle pull/ack/close and bounded retry mechanics are implemented in spec 01.
 
 Discovered while discussing delayed retries and worker crash recovery:
 
@@ -79,7 +156,7 @@ Related: [queue responsibility](design-questions/01-job-source-of-truth.md),
 
 ## Q2. Should delayed retries and initially scheduled jobs share one scheduling path?
 
-Status: shared path agreed. Concrete scheduler mechanics remain open.
+Status: shared path and concrete scheduler mechanics resolved by spec 02 D1–D6.
 
 Recovery sets SCHEDULED with a future available_at when attempts remain; initially
 scheduled jobs use the same waiting state. A scheduler atomically changes due jobs
@@ -88,9 +165,10 @@ Recovery delay is measured from its persisted recovery transition. Exhausted job
 become FAILED without automatic republication.
 
 A timestamp is an earliest start, not a guarantee. Recovery and scheduling are
-responsibilities placed in the single maintenance process. Still open: database clock
-semantics, polling and concurrent selection/locking details. Retry defaults of
-30s/60s without jitter are agreed; jitter is deferred. Queue
+responsibilities placed in the single maintenance process. Spec 02 implements 1s
+configurable polling, locked 20-row due batches, SKIP LOCKED and post-lock DB wall
+time, with atomic pending/intent writes. Recovery-specific protocols remain spec 04.
+Retry defaults of 30s/60s without jitter are implemented; jitter is deferred. Queue
 acknowledgement remains Q1 and is not resolved by choosing this scheduling path.
 
 Related: [retry transitions](design-questions/03-retry-policy.md#follow-up-what-should-failure-and-recovery-transitions-look-like).
@@ -108,7 +186,8 @@ delegated separately to the future implementation/spec session.
 
 ## Q4. What should a worker do if it cannot tell whether its claim committed?
 
-Status: reconciliation behavior agreed; DB/queue mechanics remain open.
+Status: resolved for spec 01: fresh READ COMMITTED SELECT FOR UPDATE serializes
+verification with original writes, then samples DB wall time and inspects token/lease.
 
 A timeout or connection loss can leave the worker uncertain whether it owns the
 job. An error proves neither commit nor rollback. Implementation must verify current
@@ -134,8 +213,8 @@ DB presence registry and statistics sources are agreed. Configurable defaults:
 fields and status policy are agreed in the [API contract](design-questions/09-api-contract.md#health).
 One maintenance process supervises publisher/scheduler/recovery. PENDING delivery-
 loss repair is deferred in its dedicated backlog. Additional maintenance-progress
-monitoring is deferred. Concrete probes/timeouts, cleanup, local lease tracking,
-and shutdown remain open. See [worker topic](design-questions/02-worker-crash-recovery.md).
+monitoring is deferred. Local lease tracking/shutdown are implemented in spec 04;
+spec 06 implements bounded probes, presence, retained registry rows and delivery checks. See [worker topic](design-questions/02-worker-crash-recovery.md).
 
 ## Topic follow-ups still open
 
@@ -146,7 +225,8 @@ The topic documents remain authoritative for their full lists. In particular:
 - [Worker recovery](design-questions/02-worker-crash-recovery.md): outage pause and
   bounded wait agreed (configured wait versus established lease validity, earlier
   wins; conditional ownership confirmation before resume). Environment configuration
-  initially; names/values, bounded DB timeouts, local lease tracking, shutdown, and external-action details remain open.
+  initially; concrete names/values, DB timeouts, lease tracking and shutdown are
+  implemented in specs 01/04/06. Real provider action-key details remain deferred.
 - [Assignment plan](assignment-plan.md#open-questions-for-the-next-discussion):
   versions/tooling, concrete transport and submission-idempotency concurrency
   protocols, remaining scope clarification and behavioral test seams. Technology
@@ -252,3 +332,119 @@ Version/client/tooling/priority-mapping setup items in Q6/Q7 above are resolved 
 [the spec 00 tooling record](specs/00-tooling.md). Future application protocol,
 receive capacity, unresolved-delivery timeout, SQL concurrency and public test
 seams remain open. Setup checks do not establish their correctness.
+
+## Spec 02 implementation resolution
+
+User requested [spec 02](specs/02-schedule-fail-and-retry.md) and explicitly approved
+D1–D6 plus HTTP/Store/wire-fault verification controls on 2026-12-03. This supersedes
+the planning handoff that marked those choices unaccepted. Q2 scheduler mechanics
+are resolved for this milestone: configurable 1s polls, 20 due rows ordered by
+available_at/id, SKIP LOCKED and post-lock wall-time recheck, atomic pending/intent.
+Scheduler and publisher run independently under maintenance supervision.
+
+Q1/Q4 failure ambiguity uses a fresh locked job read before matching attempt history;
+only confirmed unresolved valid ownership authorizes another failure write. Finalized
+history proves an outcome after later state advancement. Guarded manual retry retains
+the original cycle across uncertain requests and returns 503 with possible-commit
+guidance, without receipt storage or replaying prior success. Backoff defaults 30s/60s,
+current positive finite base, fixed multiplier 2 and stored per-job budget; overflow
+fails startup/new-job configuration or rolls back legacy failure mutation safely.
+
+Earlier open implementation statements are historical where superseded by specs
+00–02. Expired-lease recovery/full outage matrix, later job types, diagnostic health,
+listing/cancellation/priority demonstration, input ceilings and deferred PENDING
+repair remain outside this milestone. No later implementation is authorized.
+
+## Spec 03 planning handoff
+
+[Spec 03](specs/03-inspect-and-control-queued-work.md) is drafted at the user's
+request. Listing/pagination, cancellation and priority policy remain previously
+agreed. Concrete D1–D5 are proposals: query validation/plans, cancel serialization
+and summary/body handling, uncertain-cancel guidance/stale prompts, continuing the
+interim body-limit gap, and deterministic verification controls. None is marked
+resolved by drafting. Review D1 first as recorded in the resume pointer; new test
+controls require confirmation before tests are written. No application implementation
+is authorized. Specs 00–02 and deferred Q3 remain unchanged.
+
+
+## Spec 03 implementation resolution — 2026-12-03
+
+The user explicitly confirmed every D1–D5 recommendation and proposed verification
+control, superseding the planning handoff above. Listing uses validated single
+queries, strict duplicate/unknown handling and existing indexes after representative
+EXPLAIN evidence. Cancellation locks the job before wall-time sampling, preserves
+summary/history/checkpoint, rejects nonempty bodies and gives command-specific
+uncertain-commit advice. No intent deletion or broker dependency is introduced.
+Controlled Store/wire/process/Broker checks cover races, ambiguity, stale prompts
+and scoped priority; see spec 03 for final results. Body/string ceilings remain
+unresolved (D4); offset scale, native returned-message exceptions and deferred
+recovery/PENDING repair retain their prior scope. No later implementation authorized.
+
+## Spec 04 draft handoff — 2026-12-03
+
+[Spec 04](specs/04-recover-safely-from-failures.md) records proposed recovery and
+expanded outage/drain verification. D1–D6 and new controls await review; no later
+implementation is authorized. Begin with D1 selection/serialization, then review
+remaining choices individually. Existing timing defaults and spec 01–03 agreements
+remain accepted; this draft does not reopen them or promote deferred Q3.
+
+## Spec 04 implementation resolution — 2026-12-03
+
+The user directly requested implementation, authorizing D1–D6 and expanded real-service
+controls and superseding the draft handoff above. Bounded token-preserving recovery,
+per-candidate locking/post-lock DB time, exact atomic history/backoff/exhaustion,
+independent supervised maintenance, conditional renewal reconciliation and bounded
+outage/drain behavior are implemented. No new endpoint, schema or dependency.
+See spec 04 for fresh verification evidence and explicit finite-coverage limits.
+Spec 05 report/batch work and spec 06 presence/health remain future milestones;
+Q3, maintenance progress monitoring, replication, PENDING repair and general byte
+ceilings remain deferred. Earlier "no later implementation authorized" statements
+are historical for specs 00–03 and do not restrict this explicit spec 04 request.
+
+
+## Spec 05 draft handoff — 2026-12-03
+
+[Spec 05](specs/05-execute-reports-and-resumable-batches.md) proposes report/batch
+execution, conditional prefix advancement and serialized checkpoint reconciliation.
+D1–D6 and expanded item-boundary/wire-fault verification await review, beginning
+with D1 as recorded in the resume pointer. Existing payload/progress, automatic
+resume, manual reset and full-checkpoint exhaustion behavior remain agreed.
+Historical checkpoint snapshots are proposed for omission, not newly agreed;
+real external-action key scope remains deferred. No implementation/new tests are
+authorized by generation. Spec 06 and deferred Q3 retain their existing scope.
+
+## Spec 05 implementation resolution — 2026-12-03
+
+The direct implementation request supersedes the draft handoff above; the user
+separately approved all proposed test seams and bounded item controls. Report/batch
+submission, one-step conditional checkpoints, locked uncertainty reconciliation,
+sequential prefix resumption, incomplete-completion rejection and full-prefix
+exhaustion/manual reset are implemented. Existing schema and progress model suffice;
+no historical item/checkpoint snapshots or public attempt endpoint are added. This
+resolves their current-milestone scope, accepting the diagnostic limitation. Future
+provider idempotency keys and spec 06 health/presence remain open. General byte
+ceilings, Q3 and the other deferred operational features remain deferred.
+
+## Spec 06 draft handoff — 2026-12-03
+
+[Spec 06](specs/06-operate-and-submit-the-system.md) drafts agreed health/presence
+and delivery closure. D1–D6 and expanded diagnostic/log/lifecycle seams remain
+proposals, beginning with D1 per the resume pointer. Bounded cancellation/cleanup,
+read-only passive broker inspection, exact reason codes and retained worker history
+need review. Older health prose mentions a worker total absent from the exact API
+model; D3 proposes following the exact model without adding a field. No runtime
+implementation or new tests are authorized. Deferred features remain deferred.
+
+## Spec 06 implementation resolution — 2026-12-03
+
+The direct implementation request and explicit approval of D1–D6/expanded seams
+supersede the draft-only handoff. Presence supervision, strict freshness, retained
+worker history, passive diagnostics, status/count/reason semantics, structured role
+logs and the delivery harness are implemented. Follow the exact API's three fresh
+mode counts; no worker-total field is added. Use one shared transient probe process
+per API process to isolate cancellation cleanup, at a five-second collection bound.
+The slot remains occupied until kill/reap; no driver cleanup tasks accumulate.
+README/API topic record exact limits and reason vocabulary. The fresh complete gate passed on source `0de6aa1`; see the spec 06 completion
+record for executed results, review scope and finite limitations.
+Registry/history growth, maintenance progress, general byte ceilings, Q3 and other
+explicitly deferred features remain deferred.

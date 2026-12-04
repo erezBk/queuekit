@@ -716,3 +716,38 @@ concurrent-key arbitration; no application mutex or distributed lock. Compare ma
 existing work. Standard technique, not a bespoke coordination mechanism. User has
 not yet explicitly accepted the protocol; column acceptance stands. No implementation.
 Sources rechecked: PostgreSQL transaction-iso.html and index-unique-checks.html.
+
+
+## Spec 01 protocol acceptance and implementation (2026-12-03)
+
+User accepted D1–D9 and the proposed real HTTP/persistence/transport seams and
+requested implementation, superseding historical unaccepted-protocol statements
+for this milestone. The S12 READ COMMITTED unique-key INSERT / separate fresh SELECT protocol is accepted and implemented. UUID4, restrictive FKs including worker history, ownership/terminal/result/outcome-pair checks and six accepted indexes are installed. JSONB equality preserves boolean/number distinction. No cleanup/cascades or extra retention policy. All claim/renew/complete/reconciliation clock samples follow the job-row lock.
+See [concrete protocols](../specs/01-submit-and-complete.md#implementation-authorization-and-concrete-protocols-2026-12-03)
+for defaults/interfaces and [current system design](../system-design.md#spec-01-implementation-and-accepted-protocols).
+Later feature implementation remains outside this acceptance.
+
+## Spec 03 listing query plans — 2026-12-03
+
+D1 was explicitly accepted along with D2–D5 and the verification controls. Retain
+the existing schema/indexes. `scripts/list_query_plans.py` owns a temporary database,
+loads 2,000 representative fixture rows, ANALYZEs and EXPLAIN ANALYZEs unfiltered,
+status, type and combined limit+1 queries. Observed plans use a sequential scan for
+unfiltered listing; bitmap scans on jobs_status or jobs_type for filtered cases;
+combined filtering can use jobs_type plus a status filter. All sort by created_at
+DESC/id DESC using top-N heapsort. No general listing-order index is added without
+a workload/latency target and stronger evidence. Deep offsets still cost work and
+full Job pages have no byte ceiling. This resolves current query-plan inspection,
+not future scale planning. Exact fresh-run observations are linked from spec 03.
+
+## Spec 05 implementation resolution — 2026-12-03
+
+The existing jobs checkpoint column and constraints are sufficient; no migration is
+needed. New batch INSERT sets completed_item_count=0 in the same transaction as its
+initial outbox intent (if immediate); other types keep SQL NULL. Checkpoint writes
+lock jobs first, then sample DB wall time, and only change the prefix by one under
+the current unexpired token. Fresh locked reads serialize ambiguity resolution.
+Completion requires a full prefix and never changes it. Recovery preserves it;
+manual retry atomically resets it. Historical per-attempt prefix snapshots are
+omitted, accepting limited past-item attribution. See spec 05 for authorization,
+public Store contracts and verification evidence; general byte limits stay deferred.

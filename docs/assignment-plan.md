@@ -2,13 +2,16 @@
 
 ## Resume here
 
-- **Phase:** spec 00 environment readiness implemented and verified; application behavior remains unimplemented.
-- **Latest completed work:** pinned dependency lock and shared app image, Compose dependencies, disposable SQL/migration and quorum-broker smoke probes. Final development check passed twice; isolated source/fresh-volume check passed. See [spec 00 evidence](specs/00-environment-readiness.md) and [tooling choices](specs/00-tooling.md).
-- **Current input:** [roadmap](specs/README.md), [system design](system-design.md), [API contract](design-questions/09-api-contract.md), and [open contracts](open-design-questions.md).
-- **Awaiting input:** [spec 01 draft](specs/01-submit-and-complete.md) is prepared, not implemented or accepted. First review question: D1, temporarily support only immediate email submissions and explicitly reject future schedules/other types; exact temporary error status/code and validation order await agreement. D2–D9 protocol proposals and public behavioral test seams also remain unconfirmed; the earlier S12 SQL proposal is not accepted.
-- **Next planned work:** review spec 01 one question at a time, starting with D1 temporary supported scope, then its required SQL/publication/claim/shutdown decisions and behavioral test seams before affected implementation. No application implementation requested; do not draft later detailed specs now.
-- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; application protocol details remain open.
-- **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
+- **Branch/phase:** `impl/server-gaps`; two-worker proof and runtime timeouts are implemented and verified. Existing specs 00–06/dashboard remain the baseline.
+- **Current scope boundary:** user explicitly redirected the initial four-task request: **do not implement DLQ or autoscaling in this session**. DLQ output is the [clear agreed future-session specification](gap-tasks/dlq.md) only; no DLQ runtime/tests/CLI/topology. Autoscaling owner proposal remains unaccepted and deferred in [topic 12](design-questions/12-worker-scaling.md#current-session-deferral--2026-12-04).
+- **Latest verification:** fresh `python3 scripts/check-spec06.py` exited 0 in `queuekit-spec06-990e6d269994`: **140 tests in 403.71s**, Ruff lint/format (59 files), query plans, all earlier Compose journeys/restart plus renewable-action timeout/successful retry and independent success/failure cleanup. Runtime/test source stayed unchanged afterward; only documentation evidence changed. No frontend-specific checks rerun.
+- **Targeted evidence:** two-worker negative control failed, then two held workers passed (1 test in 9.21s). Timeout test failed before implementation, then initial check passed in 9.49s; expanded checks passed 8 in 58.22s and 3 in 27.27s. All used disposable real services and independently confirmed cleanup. See [two-worker task](gap-tasks/two-workers.md) and [timeout task](gap-tasks/job-timeouts.md).
+- **Agreed timeout:** configurable positive finite 60s per-attempt monotonic execution budget; actions/checkpoints/outage pauses count, queue/backoff/finalization do not. Ordinary `execution_timeout` failure/retry/exhaustion preserves attempts, batch prefix, lease/token authority and uncertain-write reconciliation. [Agreement/evidence](nice-to-have/job-timeouts.md#agreement--2026-12-04); local interview note requested and written in ignored `interview-prep/job-timeouts.md`.
+- **Agreed future DLQ:** malformed prompts and PostgreSQL-confirmed missing jobs only; confirmed persistent mandatory republish to durable quorum `<work-queue>.dlq` before original ack, accepting duplicates; fixed 1,000 ready-message/10 MiB body reject-publish limits, no TTL/eviction; allowlisted diagnostics/original bytes; bounded inspection/raw bytes opt-in and explicit discard-next-N, no redrive/API/UI. Accepted seams include a bounded transport post-confirm/pre-ack subprocess gate. Policies are settled; implementation is explicitly deferred.
+- **Current submission focus:** user redirected remaining time to `DECISIONS.md` and `AI_USAGE.md`. Both are now concise submission summaries matching the brief, with current trade-offs, concrete AI corrections and recorded verification. Full AI development history is archived in `docs/ai-usage-history.md`. Documentation only; no new application/test changes or suite rerun.
+- **Awaiting input/next:** user review of the submission documents; no feature work is planned. DLQ/autoscaling remain unimplemented. Future sessions may resume only when requested; do not automatically create a chat. The more-time section prioritizes the existing PENDING delivery-loss repair gap as a future improvement, not implementation scope.
+- **Standing baseline:** PostgreSQL/FastAPI/direct SQL, current API and claim/recovery/checkpoint contracts; JobLog is best-effort structured JSON process output only, with no log persistence/table/retention/API. Logging failures must not affect business outcomes. No frontend controls in gap scope.
+- **Other deferred scope:** post-publication PENDING repair (Q3), aging, policy/admin controls, maintenance-progress monitoring and general byte ceilings. UI ideas stay in [backlog](ui-ideas.md). Prior client/operational evidence stays linked in the [system design](system-design.md), [coverage audit](assignment-coverage.md) and topic/spec records.
 
 Maintain this section after every design-discussion turn, including explanations
 without agreement. It controls where to resume; [system-design.md](system-design.md)
@@ -16,9 +19,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The user reports a two-day time budget. Scaffolding is complete. Core design agreements are recorded; coherence review and
-remaining contracts are being addressed one at a time;
-implementation and exact test seams remain unconfirmed; high-level verification scope is agreed. Database authority, transactional
+The original two-day budget is historical. Specs 00–06 have recorded real-service evidence. Spec 06 passed the complete fresh delivery gate; see its linked completion record. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 
@@ -43,7 +44,7 @@ The required submission filenames are kept at the repository root, including
 - Mock report: sleep 3-5 seconds and return a file URL.
 - Mock batch: process items with a small delay, track percentage, return a summary.
 - At least six meaningful tests: submission/retrieval, completion, failure/retry,
-  cancellation, idempotency, priority ordering. Test seams are not yet confirmed.
+  cancellation, idempotency, priority ordering. Real-service seams and controls are confirmed through spec 06; new or changed seams require confirmation.
 - README includes run/test instructions, an example submission, and architecture overview.
 - DECISIONS covers claiming, crash recovery, priority, retry timing, and more-time trade-offs.
 - AI_USAGE records actual tool usage, help, corrections, and limitations.
@@ -65,10 +66,16 @@ Implement Nice to Have features only after mandatory requirements are complete a
 if time allows. Track each encountered feature in a dedicated file under
 `docs/nice-to-have/`, using short filenames. Current record:
 [dead-letter queue for poison messages](nice-to-have/dlq.md) and
+[job runtime timeouts](nice-to-have/job-timeouts.md), plus
 [post-publication PENDING delivery-loss repair](nice-to-have/pending-delivery-repair.md). These records preserve
 future work; they do not promote optional features into required scope.
 
-## Open questions for the next discussion
+## Original planning questions (historical)
+
+The following list predates the sequential implementation specs. Concrete DB,
+transport, tooling, shutdown and diagnostic protocols are now resolved in specs
+00–06 and the current system design. Remaining size/retention/provider and optional
+operational gaps remain explicitly deferred; this list is not an unfinished agenda.
 
 Track discovered cross-topic questions in the [open design questions register](open-design-questions.md).
 
@@ -80,7 +87,7 @@ Track discovered cross-topic questions in the [open design questions register](o
 - Remaining Should Have / Nice to Have scope clarification within the time budget; explicitly deferred features remain deferred.
 - Public behavioral test seams, real dependencies, and deterministic failure/time controls.
 
-## Suggested delivery order (not yet agreed)
+## Original suggested delivery order (superseded by the agreed spec roadmap)
 
 1. Submit, persist, enqueue, process, and retrieve a completed job.
 2. Failure, backoff, attempt exhaustion, and manual retry.
@@ -96,6 +103,9 @@ contracts. Update it after each agreed answer and check for conflicting rules.
 Question documents retain the reasoning; DECISIONS.md retains the submission summary.
 
 ## Design discussion record
+
+These summaries preserve the original discussion stage; later implementation
+resolutions in the topic documents/system design/specs supersede their open mechanics.
 
 Each main question has a document in `docs/design-questions/`, with follow-ups as
 subheadings on the same page. Recommendations remain separate from agreed decisions.
