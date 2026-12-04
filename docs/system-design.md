@@ -6,6 +6,12 @@ agreed behavior, including future behavior; implemented scope is distinguished b
 
 ## How to maintain this document
 
+Client extension design: user accepted a one-time server-generated mixed-job
+burst for the admin dashboard, with explanatory UI copy. Generated jobs follow
+normal validation/submission and durable job/outbox publication. This is agreed
+direction only; endpoint, limits and failure/idempotency semantics remain open,
+with no runtime implementation yet. See [client topic](design-questions/10-client-app.md).
+
 After each agreed design answer, update the affected responsibilities, data,
 transitions, atomic operations, and invariants together. Check for conflicting
 rules before marking a question resolved. Link to reasoning rather than copying

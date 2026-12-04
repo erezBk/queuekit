@@ -1,5 +1,13 @@
 # Open Design Questions
 
+## Client workload burst follow-ups
+
+One-time burst direction and explanatory UI copy are accepted. Numerical bounds,
+priority mix, run visibility, duplicate/uncertain requests, partial acceptance
+and generation lifetime/response contracts remain open in the
+[client topic](design-questions/10-client-app.md). These are optional dashboard
+extension questions, not blockers to the completed assignment baseline.
+
 ## Current resolution override — specs 01–02
 
 On 2026-12-03 the user accepted all spec 01 recommendations and its proposed

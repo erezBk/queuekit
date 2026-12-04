@@ -5,8 +5,9 @@
 - **Phase:** specs 00–06 implemented and verified; required delivery work is complete.
 - **Latest work:** [Spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations), final source `0de6aa1`: fresh complete gate exited 0, 126 tests in 300.74s, Ruff, query plans, all composed journeys, retained restart and independent cleanup.
 - **Authorization:** user requested implementation and explicitly approved D1–D6 plus expanded real-service seams and test-only controls on 2026-12-03.
-- **Awaiting input:** none for the completed milestone. The exact API fresh mode-count model stands; totals are derived client-side.
-- **Next planned work:** none required. Optional interview rehearsal or deferred features require a new user request; no frontend is authorized.
+- **Awaiting input:** review the Test workload form and explanation in the updated mockup. User accepted a burst of server-generated normal jobs and requested explanatory UI copy; exact limits, failure/idempotency and endpoint contracts remain unagreed.
+- **Latest client refinement:** user requested warm cancelled styling similar to failed and modal dialogs for New job and Inspect; updated mockup awaits review.
+- **Next planned work:** after mockup feedback, discuss the burst size limit, then remaining generator semantics one question at a time. SSE/update semantics remain subsequent topics. No frontend stack or generator/SSE implementation is authorized by discussion; completed backend milestone remains unchanged.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle claim/clock/transport/scheduler/retry protocols; specs 03–06 complete controls, recovery, handlers and operations. Only explicitly deferred scope remains.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
