@@ -165,3 +165,40 @@ margin .2s and retry .1s; production defaults stay unchanged. The default three-
 budget remains separately checked; the exhausted final-prefix process scenario uses
 an explicitly stored one-claim budget. Coverage is finite and makes no exactly-once,
 provider-effect, exhaustive interleaving, HA or throughput claim.
+
+## Spec 06 verification
+
+Approved seams: real HTTP/roles, public Store/PostgreSQL, real RabbitMQ and process
+output/lifecycle. `python3 scripts/check-spec06.py` runs all prior tests/journeys,
+pinned Ruff, query plans and the new operational demonstration in an empty owned
+Compose project, cleaning up independently on success/failure.
+
+Presence tests cover safe mode replacement, idle/long-action/drain reports, stale
+filtering without deletion, repeatable blocked writes with bounded socket-close
+cleanup, and visible unexpected reporter failure. Health tests exercise exact model,
+explicit zeroes, missing queue without creation, duplicate/reserved prompt semantics,
+busy/draining policy and partial stats failure under a real table lock. A test-only
+TCP proxy authenticates real DB clients then loses SELECT replies: two batches of
+eight concurrent HTTP calls each share one probe connection, return within six
+seconds, close it within two further seconds, then recover without restarting API.
+Process logs prove UTC/role/event/job/worker/token context and absence of supplied
+payload/key secrets. Compose adds outages, stale/killed capacity, retained-volume
+restart, result/key persistence and three-role log parsing. Liveness alone is used
+as the container probe.
+
+These finite checks do not prove arbitrary OS scheduling latency, all partitions,
+production scale/HA, handler or maintenance progress, exactly-once external effects,
+or retained-history storage bounds. Final executed results belong to spec 06.
+
+A real BEFORE INSERT advisory-lock gate separately holds an uncertain busy report
+before it locks the worker row. A newer draining report commits first, then the old
+statement is released: public worker counts must remain draining. This test failed
+before DB-time ordering protection was added. Presence stores a confirmed DB sample
+before issuing the write and rejects older samples on conflict.
+
+
+Final spec 06 evidence: source `0de6aa1`, fresh project
+`queuekit-spec06-89d6e4908a42`, `python3 scripts/check-spec06.py` exit 0;
+126 tests passed in 300.74s, Ruff/format, listing+diagnostic plans, all composed
+journeys, production role context, retained restart and independent success/failure
+cleanup. See the [full acceptance map](../docs/specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations).

@@ -4,19 +4,59 @@ import asyncio
 import json
 import logging
 import signal
+import traceback
+from datetime import UTC, datetime
 
 from queuekit.config import Settings
 
 
 class JsonFormatter(logging.Formatter):
+    def __init__(self, role):
+        super().__init__()
+        self.role = role
+
     def format(self, record):
-        return json.dumps(
-            {
-                "level": record.levelname.lower(),
-                "module": record.name,
-                "message": record.getMessage(),
-            }
-        )
+        data = {
+            "timestamp": datetime.fromtimestamp(record.created, UTC)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "severity": record.levelname.lower(),
+            "role": self.role,
+            "event": record.msg,
+            "module": record.name,
+        }
+        for key in (
+            "job_id",
+            "worker_id",
+            "attempt_token",
+            "intent_id",
+            "failed",
+            "state",
+            "count",
+            "error_type",
+            "delivery_tag",
+            "method",
+            "status_code",
+        ):
+            if hasattr(record, key):
+                data[key] = getattr(record, key)
+        if record.exc_info:
+            data["error_type"] = record.exc_info[0].__name__
+            # Exception text, locals and source lines may contain credentials or payloads.
+            data["trace"] = [
+                {"file": frame.filename, "line": frame.lineno, "function": frame.name}
+                for frame in traceback.extract_tb(record.exc_info[2])
+            ]
+        return json.dumps(data, default=str)
+
+
+def configure_logging(role):
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter(role))
+    logger = logging.getLogger("queuekit")
+    logger.handlers[:] = [handler]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
 
 
 async def pause(stop, seconds):
@@ -33,6 +73,7 @@ def run_role(role, drain=None):
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
+        logging.getLogger(__name__).info("role_started")
         task = asyncio.create_task(role(settings, stop))
         stopped = asyncio.create_task(stop.wait())
         try:
@@ -45,11 +86,14 @@ def run_role(role, drain=None):
                 except TimeoutError:
                     logging.getLogger(__name__).warning("drain_bound_reached")
         finally:
+            logging.getLogger(__name__).info("role_stopping")
             task.cancel()
             stopped.cancel()
             await asyncio.gather(task, stopped, return_exceptions=True)
 
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonFormatter())
-    logging.basicConfig(level=logging.INFO, handlers=[handler])
-    asyncio.run(main())
+    configure_logging("worker" if role.__name__ == "work" else "maintenance")
+    try:
+        asyncio.run(main())
+    except Exception:
+        logging.getLogger(__name__).exception("role_failed")
+        raise SystemExit(1) from None

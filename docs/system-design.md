@@ -918,3 +918,54 @@ spec 05 baseline. Existing health/presence contracts remain agreed; D1–D6 oper
 mechanics, retention choice and expanded verification are unaccepted proposals.
 The resume pointer starts review with presence supervision. This handoff does not
 add implementation authorization or settle the surfaced worker-total discrepancy.
+
+## Spec 06 implementation resolution — 2026-12-03
+
+The user requested implementation and approved D1–D6 plus the expanded real-service
+seams/controls, superseding the historical draft-only handoff above. A single
+supervised presence writer serializes periodic and mode-triggered reports per worker
+UUID. UPSERT preserves started_at; DB wall time refreshes last_seen_at, mode and
+current_job_id. Ownership renewal and availability-before-receive remain separate.
+Presence writes own a private autocommit socket closed before query cancellation;
+expected failures retry, unexpected reporter failures terminate the role. Stop wakes
+a draining report; idle exit allows at most 0.2s best-effort reporting inside the
+existing drain deadline. It never returns to idle after observing stop.
+
+Follow the exact API fresh idle/busy/draining model, without the older prose's extra
+worker total. Fresh means DB age strictly below configured staleness (10s report,
+30s stale defaults, validated interval < staleness). Retain stale rows and restrictive
+attempt-worker history references; no deletion/index/retention feature is added.
+
+Diagnostic health uses one shared five-second collection per API process with no
+historical cache. One transient child owns read-only DB connections and a passive
+broker connection; it emits completed sections independently, then is killed/reaped
+at deadline if unfinished. This isolates Psycopg cancellation cleanup from HTTP.
+Reaping retains the collection slot; concurrent cleanup callers promptly receive
+unknown sections. There is no driver cleanup task accumulation or automatic broker
+reconnect. The cost is subprocess startup/transient connections per collection.
+Use 1s SQL/lock and 2s connection limits, and broker 2s envelope/1s passive query/1s
+close, under the five-second parent budget. No queue declaration/repair is performed.
+Response reasons and exact status precedence are documented in the API topic.
+Compose probes only dependency-free liveness, so diagnostic degradation does not
+cause dependency-driven API restart. Presence never authorizes execution.
+
+All application roles emit explicit JSON event fields and available job/worker/
+attempt context. Safe unexpected diagnostics retain exception type and stack
+locations, excluding exception messages, locals, payloads, credentials and keys.
+Uvicorn, third-party clients and service logs are separate unnormalized streams.
+Final regression, startup/restart and cleanup evidence belongs to spec 06.
+
+Presence ordering also covers uncertain server completion: confirm a DB wall-time
+sample before sending the UPSERT, then update only if that sample is newer than
+the stored last_seen_at. Closing a socket alone does not prove server rollback.
+This prevents a delayed busy report from replacing a newer idle/draining report
+without a new column or migration. The extra read costs one round trip. As with
+leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
+correction is not a separate operational feature in this assignment.
+
+
+Spec 06's fresh complete gate passed at source `0de6aa1`: 126 tests, pinned checks,
+listing/diagnostic query plans, all earlier composed journeys, production contextual
+logs, retained restart and independent owned cleanup. See its completion record
+for the acceptance map, review fixes, commands and finite limitations. All required
+milestones are closed; optional/deferred features remain outside delivered scope.

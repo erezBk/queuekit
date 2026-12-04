@@ -1,9 +1,9 @@
 # Spec 06 — Operate and submit the system
 
-Status: draft generated at the user's request on 2026-12-03. Previously agreed
-health/presence contracts stand; D1–D6 below are recommendations awaiting review.
-Drafting authorizes no application changes or new tests. Expanded test seams and
-controls require confirmation before implementation.
+Status: implemented and verified on 2026-12-03. The user requested implementation
+and explicitly approved D1–D6 and expanded real-service seams/controls. Final source
+`0de6aa1`; the complete fresh owned gate exited 0. Draft-only wording/proposals below
+are historical and superseded by that authorization and the implementation resolution.
 
 ## Outcome and baseline
 
@@ -25,9 +25,9 @@ Authoritative sources:
   tests, Ruff, query plans, spec 01–05 Compose journeys and independently verified
   owned cleanup. These are historical results, not checks rerun for this draft.
 
-Current code registers each process identity with INSERT ON CONFLICT DO NOTHING;
+At the draft baseline, code registered each process identity with INSERT ON CONFLICT DO NOTHING;
 repeated registration probes DB availability but does not refresh presence. Attempts
-reference retained worker rows. GET /health/live exists; GET /health does not.
+reference retained worker rows. GET /health/live existed; GET /health did not.
 The shared formatter emits level/module/message JSON for worker/maintenance, with
 context embedded in strings; API logging needs consistent configuration. Existing
 Broker entry declares the queue and must not be reused unchanged for a read-only
@@ -234,9 +234,114 @@ jobs/key binding, then independently confirm removal of only owned resources.
 
 ## Completion evidence and limitations
 
-Not implemented or verified for spec 06. No runtime/tests/dependencies changed in
-this drafting turn; prior milestone evidence remains historical. Acceptance requires
-fresh results, review, documentation reconciliation and a recorded final revision.
-Known limitations remain: stale reported presence, independent observation times,
-unbounded retained history, single-node dependencies, no maintenance progress proof,
-no exactly-once external effects and deferred PENDING prompt-loss repair.
+Final source: `0de6aa15715e3655161f9bd8c2d7f3f5b6ba55a5` on `impl/spec-6`.
+Review scope: every changed/new file since baseline `6ed403b`, including runtime,
+configuration, harnesses, tests and submission docs (32 files at the source revision).
+The following closure commit changes documentation only.
+
+Executed from the repository root:
+
+```sh
+python3 scripts/check-spec06.py
+```
+
+Exit **0**, fresh project **queuekit-spec06-89d6e4908a42**:
+
+- **126 tests passed in 300.74s** against real PostgreSQL/RabbitMQ and separate roles.
+- Pinned Ruff lint passed; image format check passed (52 Python files).
+- Locked image build, empty owned volumes, migration replay twice and real startup passed.
+- Representative listing and diagnostic job/fresh-worker/unpublished-intent plans
+  ran over 2,000-row fixtures; owned plan database cleanup passed. Existing indexes
+  were retained; this establishes no production-scale latency guarantee.
+- All spec 01–05 Compose journeys passed: completion/idempotency, scheduling,
+  deterministic failure/retry/exhaustion/reset, listing/cancellation/priority,
+  dependency interruption/recovery, report results and resumable batch death/recovery.
+- Spec 06 passed idle/busy/draining/stale/replacement capacity, current production
+  worker claim/outcome logs, contextual events across all three roles and retained-
+  volume restart preserving the result and idempotency binding. Restart rediscovers
+  Docker's ephemeral host API port.
+- Broker-down durable acceptance/restored completion and diagnostic 503, DB-down
+  bounded diagnostic 503, independent live 200, safe persistence errors and migration-
+  failure startup gating passed. Liveness remains the API container probe.
+- `check-cleanup.py` passed a controlled verifier failure with a live owned one-off,
+  then independently confirmed container/volume/network/unique-image removal. The
+  final main project also independently confirmed all four inventories absent.
+
+A separate final-runtime operational demo passed modes, strict three-role log checks,
+retained restart and independent development-project cleanup. The shared development
+image tag was retained; all owned incremental project resources and earlier unique
+verification images were reconciled. A final aggregate inventory confirmed all six
+owned incremental/final projects and their unique verification images absent.
+Earlier failing/interrupted snapshots are
+recorded in AI_USAGE and are **not** substituted for the successful final gate.
+
+| Criterion | Executed evidence and review |
+| --- | --- |
+| 1 — identity/freshness | Public Store mode/repeat/stale tests and process periodic-report tests; UUID/start-time preservation and strict DB predicate reviewed; replacement capacity demonstrated. |
+| 2 — mode/shutdown | Held-action busy/drain and idle-exit process checks, earlier bounded drain regressions, kill/stale/replacement Compose journey, retained history. |
+| 3 — failure isolation | Real blocked row and late-server-write advisory-lock tests, retry after failure, visible unexpected reporter exit and prior DB-outage ownership regressions. |
+| 4 — exact HTTP | Real API exact-model/zero-count test plus composed unavailable/liveness checks; diagnostic 503 retains the model. |
+| 5 — honest counts | Duplicate/reserved RabbitMQ prompt checks, successful explicit zeroes and independent table-lock stats failure; reviewed all-six-status and unpublished-intent SQL. |
+| 6 — precedence | Busy-only healthy/draining-only degraded HTTP checks, missing queue degraded, dependency outages unavailable, broker-independent durable submission and restored delivery. Failed jobs remain in the completed regression dataset without independently degrading health. |
+| 7 — bounded collection | Two batches of eight stalled authenticated SQL requests, one shared probe connection per batch, HTTP under 6s test tolerance, socket closure within 2s further tolerance, then recovery; concurrent healthy calls, missing queue and composed outages. |
+| 8 — contextual logs | Gated and actual python-module worker output tests, payload/key absence, safe failure type/trace, and composed API/worker/maintenance job/publication/claim/outcome fields. Explicit per-event context reviewed for isolation. |
+| 9 — reproducibility | Complete fresh locked-image gate, all prior journeys, retained-volume restart, liveness-only container probe and success/failure owned cleanup. |
+| 10 — closure | README/config/examples, DECISIONS, AI_USAGE, test coverage and design/resume/register reconciliation; this source/command/result/review record. |
+
+Review fixed late uncertain reports overwriting newer modes, cancellation cleanup,
+idle shutdown reporting, concurrent collection response ownership, python-module
+logger names, ephemeral restart port discovery and interrupted one-off cleanup.
+No material finding remains within this milestone's agreed scope. No runtime or
+harness file changed after the successful final source snapshot.
+
+Finite checks do not prove every interleaving, OS scheduling or production scale.
+Timed freshness checks use margins; equality is enforced by the reviewed strict SQL
+predicate rather than a test synchronized to a DB microsecond. Reports may be stale;
+counts are independent observations; DB wall-clock correction is not separately
+handled. Probe subprocesses cost startup/connections. Registry/history growth,
+single-node dependencies, no maintenance-progress proof, no exactly-once external
+effects, deferred PENDING prompt-loss repair, DLQ and aging remain explicit limits.
+
+## Implementation resolution — 2026-12-03
+
+D1–D6 are accepted as the baseline. Presence is one serialized supervised writer,
+with immediate event wakeups on mode changes and periodic reports. Independent
+ownership renewal and pre-receive registration/availability checks remain unchanged.
+A repeatable autocommit UPSERT preserves started_at, uses DB wall time and updates
+mode/current job. It owns a private socket closed before cancellation, preventing
+report cleanup from adding the driver's cancel handshake to drain. Unexpected
+reporting failure terminates the role visibly. Stale rows/history are retained.
+
+Health follows the exact fresh mode-count model, without an extra worker total;
+this resolves the older prose discrepancy. Stable reasons and configuration are
+listed in README and the API topic. No migrations or dependencies were added.
+
+D2 implementation refinement: use a single disposable probe subprocess per API
+process, rather than in-process driver cancellation. This provides hard socket
+isolation: kill/reap at the five-second collection deadline; completed sections are
+retained and concurrent callers share the same collection. No historical cache or
+reconnect is used. Reaping holds the slot; new callers during cleanup promptly get
+unknown sections with probe_cleanup. There is no driver cleanup task set. OS child
+reaping is not assigned an invented portable latency guarantee; repeated real wire
+stall tests verify closure within a two-second test tolerance and HTTP under six
+seconds including scheduling. DB reads use 1s statement/lock and 2s connect limits;
+broker 2s connection/inspection envelope, 1s passive query and 1s close allowance.
+The trade-off is interpreter startup and transient connections per collection.
+
+QueueKit logs carry explicit event context fields; exception types and stack
+locations are retained without exception messages/source/locals. API logging is
+configured at lifespan startup. Uvicorn/third-party/service output remains separately
+documented. Prior tests that asserted free-text exception messages now assert
+structured role_failed/error_type events while retaining lifecycle checks.
+
+Verification seams are the approved HTTP/process, Store/PostgreSQL, RabbitMQ and
+real process-output interfaces. New test-only faults lose actual authenticated SQL
+replies or lock the real table/worker row. No production fault endpoint is added.
+
+Presence ordering also covers uncertain server completion: confirm a DB wall-time
+sample before sending the UPSERT, then update only if that sample is newer than
+the stored last_seen_at. Closing a socket alone does not prove server rollback.
+This prevents a delayed busy report from replacing a newer idle/draining report
+without a new column or migration. The extra read costs one round trip. As with
+leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
+correction is not a separate operational feature in this assignment.

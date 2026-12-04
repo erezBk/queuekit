@@ -50,6 +50,8 @@ async def processes():
                 if role == "worker"
                 else ["tests/batch_worker.py", port]
                 if role == "batch"
+                else ["-m", "queuekit.worker"]
+                if role == "production_worker"
                 else ["tests/faulty_worker.py"]
                 if role == "faulty"
                 else ["-m", "queuekit.maintenance"]
@@ -242,7 +244,7 @@ def test_long_db_interruption_abandons_locally_then_reconnects_idle(isolated_dat
                 await arrived(job["id"])
                 interrupt()
                 await wait_log(logs, "ownership_paused")
-                await wait_log(logs, "error=OwnershipLost")
+                await wait_log(logs, '"error_type": "OwnershipLost"')
                 assert request(api, f"/jobs/{job['id']}")[1]["status"] == "processing"
                 assert worker.returncode is None
                 state["online"] = True
@@ -266,7 +268,7 @@ def test_unexpected_heartbeat_failure_is_visible_and_does_not_finalize(isolated_
                 worker = await spawn("faulty")
                 await asyncio.wait_for(worker.wait(), 8)
                 assert worker.returncode != 0
-                await wait_log(logs, "controlled unexpected heartbeat failure")
+                await wait_log(logs, '"event": "role_failed"')
                 current = request(api, f"/jobs/{job['id']}")[1]
                 assert (current["status"], current["attempts"]) == ("processing", 1)
                 assert (await Store().inspect(job["id"]))["attempts"][0]["outcome"] is None
@@ -293,7 +295,7 @@ def test_unexpected_recovery_invariant_failure_terminates_maintenance(isolated_d
                 maintenance = await spawn("maintenance")
                 await asyncio.wait_for(maintenance.wait(), 8)
                 assert maintenance.returncode != 0
-                await wait_log(logs, "unresolved matching attempt")
+                await wait_log(logs, '"event": "role_failed"')
                 assert request(api, f"/jobs/{job['id']}")[1]["status"] == "processing"
 
     asyncio.run(scenario())
@@ -339,6 +341,10 @@ def test_unsafe_timing_and_invalid_recovery_intervals_fail_process_startup():
     import subprocess
 
     for overrides in (
+        {"QUEUEKIT_PRESENCE_INTERVAL": "0"},
+        {"QUEUEKIT_PRESENCE_INTERVAL": "nan"},
+        {"QUEUEKIT_PRESENCE_STALE_SECONDS": "inf"},
+        {"QUEUEKIT_PRESENCE_INTERVAL": "30", "QUEUEKIT_PRESENCE_STALE_SECONDS": "30"},
         {"QUEUEKIT_RECOVERY_INTERVAL": "0"},
         {"QUEUEKIT_RECOVERY_INTERVAL": "nan"},
         {"QUEUEKIT_RECOVERY_INTERVAL": "inf"},

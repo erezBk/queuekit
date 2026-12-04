@@ -13,7 +13,7 @@ from queuekit.broker import Broker
 from queuekit.persistence import Store
 from queuekit.runtime import pause, run_role
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("queuekit.worker")
 
 
 class OwnershipLost(Exception):
@@ -33,6 +33,68 @@ class Worker:
         self.deadline = 0
         self.ready = asyncio.Event()
         self.outage_deadline = None
+        self.mode, self.current_job_id = "idle", None
+        self.presence_changed = asyncio.Event()
+        self.draining_reported = asyncio.Event()
+        self.shutdown_deadline = None
+
+    def report_mode(self, mode, job_id=None):
+        self.mode = "draining" if self.stop.is_set() else mode
+        self.current_job_id = job_id
+        self.presence_changed.set()
+        log.info("worker_mode", extra={"worker_id": self.id, "job_id": job_id, "state": self.mode})
+
+    async def presence(self):
+        while True:
+            self.presence_changed.clear()
+            mode = "draining" if self.stop.is_set() else self.mode
+            try:
+                await self.store.report_presence(self.id, mode, self.current_job_id)
+                if mode == "draining":
+                    self.draining_reported.set()
+            except (psycopg.Error, TimeoutError, OSError) as exc:
+                log.warning(
+                    "presence_retry", extra={"worker_id": self.id, "error_type": type(exc).__name__}
+                )
+                await asyncio.sleep(self.settings.retry_interval)
+                continue
+            try:
+                await asyncio.wait_for(
+                    self.presence_changed.wait(), self.settings.presence_interval
+                )
+            except TimeoutError:
+                pass
+
+    async def observe_stop(self):
+        await self.stop.wait()
+        self.shutdown_deadline = time.monotonic() + self.settings.drain_seconds
+        self.report_mode("draining", self.current_job_id)
+
+    async def run(self):
+        receiver = asyncio.create_task(self.receive_loop())
+        reporter = asyncio.create_task(self.presence())
+        stopping = asyncio.create_task(self.observe_stop())
+        try:
+            done, _ = await asyncio.wait((receiver, reporter), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                await task
+            if reporter in done:
+                raise RuntimeError("Presence reporting exited unexpectedly")
+            if self.stop.is_set():
+                # Idle shutdown may finish the receiver before the reporter wakes.
+                # Give its serialized draining report a small best-effort window,
+                # always inside the existing drain deadline, never after it.
+                self.report_mode("draining", self.current_job_id)
+                until = self.shutdown_deadline or time.monotonic()
+                budget = min(0.2, max(0, until - time.monotonic()))
+                try:
+                    await asyncio.wait_for(self.draining_reported.wait(), budget)
+                except TimeoutError:
+                    pass
+        finally:
+            for task in (receiver, reporter, stopping):
+                task.cancel()
+            await asyncio.gather(receiver, reporter, stopping, return_exceptions=True)
 
     def establish(self, started, ttl):
         self.deadline = started + min(ttl, self.settings.lease_seconds) - self.settings.lease_margin
@@ -62,7 +124,7 @@ class Worker:
     def pause_ownership(self):
         self.ready.clear()
         if self.outage_deadline is None:
-            log.warning("ownership_paused worker_id=%s", self.id)
+            log.warning("ownership_paused", extra={"worker_id": self.id})
             self.outage_deadline = min(self.deadline, time.monotonic() + self.settings.outage_wait)
 
     async def heartbeat(self, job_id, token):
@@ -229,14 +291,19 @@ class Worker:
                     raise RuntimeError("Lease supervision exited unexpectedly")
             if await finalization:
                 log.info(
-                    "outcome_recorded worker_id=%s job_id=%s token=%s failed=%s",
-                    self.id,
-                    job_id,
-                    token,
-                    failed,
+                    "outcome_recorded",
+                    extra={
+                        "worker_id": self.id,
+                        "job_id": job_id,
+                        "attempt_token": token,
+                        "failed": failed,
+                    },
                 )
             else:
-                log.warning("outcome_not_confirmed worker_id=%s job_id=%s", self.id, job_id)
+                log.warning(
+                    "outcome_not_confirmed",
+                    extra={"worker_id": self.id, "job_id": job_id, "attempt_token": token},
+                )
         finally:
             tasks = [heartbeat, action, watchdog] + ([finalization] if finalization else [])
             for task in tasks:
@@ -247,7 +314,7 @@ class Worker:
         try:
             job_id = UUID(message.body.decode("ascii"))
         except ValueError, UnicodeError:
-            log.warning("invalid_prompt delivery_tag=%s", message.delivery_tag)
+            log.warning("invalid_prompt", extra={"delivery_tag": message.delivery_tag})
             await broker.acknowledge(message)
             return
         until = time.monotonic() + self.settings.outage_wait
@@ -273,20 +340,27 @@ class Worker:
                 return  # Unresolved delivery returns when transport closes.
             # Only a serialized, confirmed pending state permits a fresh token/claim.
         if claim.kind == "owned":
+            self.report_mode("busy", job_id)
             await self.bounded(broker.acknowledge(message))
             if time.monotonic() >= self.deadline:
                 raise OwnershipLost
-            log.info("claimed worker_id=%s job_id=%s token=%s", self.id, job_id, token)
-            await self.execute(claim.job, token)
+            log.info(
+                "claimed", extra={"worker_id": self.id, "job_id": job_id, "attempt_token": token}
+            )
+            try:
+                await self.execute(claim.job, token)
+            finally:
+                self.report_mode("idle")
         else:
-            log.info("duplicate_disposition job_id=%s state=%s", job_id, claim.kind)
+            log.info("duplicate_disposition", extra={"job_id": job_id, "state": claim.kind})
             await broker.acknowledge(message)
 
-    async def run(self):
+    async def receive_loop(self):
         while not self.stop.is_set():
             try:
                 await self.store.register_worker(self.id)
                 async with Broker(self.settings) as broker:
+                    log.info("worker_connected", extra={"worker_id": self.id})
                     while not self.stop.is_set() and not broker.connection.is_closed:
                         # Probe DB before each receive. An observed DB outage pauses receives.
                         await self.store.register_worker(self.id)
@@ -305,7 +379,10 @@ class Worker:
                 ChannelInvalidStateError,
                 OwnershipLost,
             ) as exc:
-                log.warning("worker_pause worker_id=%s error=%s", self.id, type(exc).__name__)
+                self.report_mode("idle")
+                log.warning(
+                    "worker_pause", extra={"worker_id": self.id, "error_type": type(exc).__name__}
+                )
                 await pause(self.stop, self.settings.retry_interval)
 
 

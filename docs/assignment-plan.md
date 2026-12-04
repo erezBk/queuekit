@@ -2,12 +2,12 @@
 
 ## Resume here
 
-- **Phase:** specs 00–05 implemented and verified; spec 06 remains planning.
-- **Latest work:** [Spec 06](specs/06-operate-and-submit-the-system.md) drafted from verified spec 05 implementation `5716414` and evidence commit `8589d7a`; no fresh runtime verification performed during drafting.
-- **Authorization:** user requested spec 06 generation only; no implementation or new tests authorized.
-- **Awaiting input:** spec 06 D1 recommends serialized supervised presence reports, immediate mode updates and separate ownership renewal, with configurable 10s reports/30s freshness. This proposal and expanded seams are not yet accepted.
-- **Next planned discussion:** review D1 first, then D2 bounded probes/cleanup, D3 counts/reasons, D4 retention, D5 logs and D6 delivery gate one at a time. Exact API worker-total discrepancy is surfaced under D3.
-- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle their concrete claim/clock/transport/scheduler/retry protocols; later mechanics remain open.
+- **Phase:** specs 00–06 implemented and verified; required delivery work is complete.
+- **Latest work:** [Spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations), final source `0de6aa1`: fresh complete gate exited 0, 126 tests in 300.74s, Ruff, query plans, all composed journeys, retained restart and independent cleanup.
+- **Authorization:** user requested implementation and explicitly approved D1–D6 plus expanded real-service seams and test-only controls on 2026-12-03.
+- **Awaiting input:** none for the completed milestone. The exact API fresh mode-count model stands; totals are derived client-side.
+- **Next planned work:** none required. Optional interview rehearsal or deferred features require a new user request; no frontend is authorized.
+- **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four-table layout and API contracts; shared durable quorum queue and accepted native returned-priority exception. Spec 00 selects Psycopg, aio-pika, uv/Yoyo, exact pins and identity priority mapping 1–3; specs 01–02 settle claim/clock/transport/scheduler/retry protocols; specs 03–06 complete controls, recovery, handlers and operations. Only explicitly deferred scope remains.
 - **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
 Maintain this section after every design-discussion turn, including explanations
@@ -16,7 +16,7 @@ controls consolidated agreed behavior. Surface inconsistencies for resolution.
 
 ## Current scope and status
 
-The original two-day budget is historical. Specs 00–05 have recorded real-service evidence. Spec 06 is drafted; operational protocols and expanded seams await review. Database authority, transactional
+The original two-day budget is historical. Specs 00–06 have recorded real-service evidence. Spec 06 passed the complete fresh delivery gate; see its linked completion record. Database authority, transactional
 outbox, atomic claims, and lease/token-based worker recovery are agreed architecturally.
 Source: `PY-Backend-Senior-job-queue-Kit-Assignment.pdf` (nine pages).
 
@@ -41,7 +41,7 @@ The required submission filenames are kept at the repository root, including
 - Mock report: sleep 3-5 seconds and return a file URL.
 - Mock batch: process items with a small delay, track percentage, return a summary.
 - At least six meaningful tests: submission/retrieval, completion, failure/retry,
-  cancellation, idempotency, priority ordering. The relevant seams are confirmed through spec 02; later additions need confirmation.
+  cancellation, idempotency, priority ordering. Real-service seams and controls are confirmed through spec 06; new or changed seams require confirmation.
 - README includes run/test instructions, an example submission, and architecture overview.
 - DECISIONS covers claiming, crash recovery, priority, retry timing, and more-time trade-offs.
 - AI_USAGE records actual tool usage, help, corrections, and limitations.
@@ -66,7 +66,12 @@ if time allows. Track each encountered feature in a dedicated file under
 [post-publication PENDING delivery-loss repair](nice-to-have/pending-delivery-repair.md). These records preserve
 future work; they do not promote optional features into required scope.
 
-## Open questions for the next discussion
+## Original planning questions (historical)
+
+The following list predates the sequential implementation specs. Concrete DB,
+transport, tooling, shutdown and diagnostic protocols are now resolved in specs
+00–06 and the current system design. Remaining size/retention/provider and optional
+operational gaps remain explicitly deferred; this list is not an unfinished agenda.
 
 Track discovered cross-topic questions in the [open design questions register](open-design-questions.md).
 
@@ -78,7 +83,7 @@ Track discovered cross-topic questions in the [open design questions register](o
 - Remaining Should Have / Nice to Have scope clarification within the time budget; explicitly deferred features remain deferred.
 - Public behavioral test seams, real dependencies, and deterministic failure/time controls.
 
-## Suggested delivery order (not yet agreed)
+## Original suggested delivery order (superseded by the agreed spec roadmap)
 
 1. Submit, persist, enqueue, process, and retrieve a completed job.
 2. Failure, backoff, attempt exhaustion, and manual retry.
@@ -94,6 +99,9 @@ contracts. Update it after each agreed answer and check for conflicting rules.
 Question documents retain the reasoning; DECISIONS.md retains the submission summary.
 
 ## Design discussion record
+
+These summaries preserve the original discussion stage; later implementation
+resolutions in the topic documents/system design/specs supersede their open mechanics.
 
 Each main question has a document in `docs/design-questions/`, with follow-ups as
 subheadings on the same page. Recommendations remain separate from agreed decisions.

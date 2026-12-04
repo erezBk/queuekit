@@ -88,6 +88,6 @@ class Broker:
             # This client's write failure cannot prove the ack was unsent. Retrying a
             # delivery tag could close the channel with an unknown-tag error. Closing
             # instead restores recoverability of any unacknowledged delivery.
-            log.warning("ack_uncertain delivery_tag=%s", message.delivery_tag)
+            log.warning("ack_uncertain", extra={"delivery_tag": message.delivery_tag})
             await self.close()
             return False

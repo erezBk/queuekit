@@ -2,6 +2,7 @@
 
 import logging
 import re
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import psycopg
@@ -10,10 +11,24 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from queuekit.health import Health
 from queuekit.models import Job, JobPage, ListQuery, Rejection, RetryRequest, Submission
 from queuekit.persistence import Store
+from queuekit.runtime import configure_logging
 
-app = FastAPI(title="QueueKit", docs_url=None, redoc_url=None)
+health = Health()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    configure_logging("api")
+    log.info("role_started")
+    yield
+    log.info("role_stopping")
+    await health.close()
+
+
+app = FastAPI(title="QueueKit", docs_url=None, redoc_url=None, lifespan=lifespan)
 store = Store()
 log = logging.getLogger(__name__)
 
@@ -47,7 +62,10 @@ async def validation_handler(request, exc):
 @app.exception_handler(psycopg.Error)
 @app.exception_handler(TimeoutError)
 async def unavailable_handler(request, exc):
-    log.warning("persistence_unavailable method=%s", request.method)
+    log.warning(
+        "persistence_unavailable",
+        extra={"method": request.method, "error_type": type(exc).__name__},
+    )
     message = "Persistence is temporarily unavailable."
     if request.method == "POST" and request.url.path.endswith("/retry"):
         message = (
@@ -65,13 +83,19 @@ async def unavailable_handler(request, exc):
 
 @app.exception_handler(Exception)
 async def unexpected_handler(request, exc):
-    log.exception("unexpected_request_failure")
+    log.error("unexpected_request_failure", exc_info=(type(exc), exc, exc.__traceback__))
     return error(500, "internal_error", "An unexpected error occurred.")
 
 
 @app.get("/health/live")
 async def live():
     return {"status": "alive"}
+
+
+@app.get("/health")
+async def diagnostics():
+    data = await health.get()
+    return JSONResponse(status_code=503 if data["status"] == "unavailable" else 200, content=data)
 
 
 @app.post("/jobs", response_model=Job)
@@ -95,6 +119,7 @@ async def submit(body: Submission, request: Request, idempotency_key: str | None
             },
         )
     job, created = await store.submit(body, idempotency_key)
+    log.info("job_submitted" if created else "job_replayed", extra={"job_id": job.id})
     return JSONResponse(
         status_code=201 if created else 200,
         content=job.model_dump(mode="json"),

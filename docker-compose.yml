@@ -40,6 +40,8 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-queuekit}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-queuekit_local_broker}
       QUEUEKIT_QUEUE: ${QUEUEKIT_QUEUE:-queuekit.jobs}
+      QUEUEKIT_PRESENCE_INTERVAL: ${QUEUEKIT_PRESENCE_INTERVAL:-10}
+      QUEUEKIT_PRESENCE_STALE_SECONDS: ${QUEUEKIT_PRESENCE_STALE_SECONDS:-30}
       QUEUEKIT_DB_TIMEOUT: ${QUEUEKIT_DB_TIMEOUT:-5}
       QUEUEKIT_BROKER_TIMEOUT: ${QUEUEKIT_BROKER_TIMEOUT:-5}
       QUEUEKIT_RETRY_INTERVAL: ${QUEUEKIT_RETRY_INTERVAL:-1}
@@ -72,6 +74,11 @@ services:
     environment: *application_environment
     command: [uvicorn, queuekit.api:app, --host, 0.0.0.0, --port, '8000',
               --timeout-graceful-shutdown, '15']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
     ports: ['127.0.0.1:${QUEUEKIT_PORT:-8000}:8000']
     depends_on:
       migrate:

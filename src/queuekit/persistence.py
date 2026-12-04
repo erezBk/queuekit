@@ -211,6 +211,105 @@ class Store:
                 (worker_id,),
             )
 
+    async def report_presence(self, worker_id, mode, current_job_id=None):
+        # A repeatable single statement needs no ownership reconciliation. Close
+        # this private socket BEFORE cancelling its query, bypassing Psycopg's
+        # otherwise lengthy server-cancel handshake during bounded worker drain.
+        conn = operation = None
+        try:
+            async with asyncio.timeout(self.settings.db_timeout):
+                conn = await psycopg.AsyncConnection.connect(
+                    self.conninfo,
+                    autocommit=True,
+                    connect_timeout=max(1, int(self.settings.db_timeout)),
+                    options="-c statement_timeout=3000 -c lock_timeout=3000 -c timezone=UTC",
+                )
+
+                async def report():
+                    # Confirm DB time before issuing the write. A timed-out write
+                    # may still finish on the server; its older timestamp cannot
+                    # overwrite a later report, even after this socket is closed.
+                    observed = (await (await conn.execute("SELECT clock_timestamp()")).fetchone())[
+                        0
+                    ]
+                    await conn.execute(
+                        """INSERT INTO workers (id,started_at,last_seen_at,mode,current_job_id)
+                        VALUES (%s,%s,%s,%s,%s)
+                        ON CONFLICT (id) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at,
+                        mode=EXCLUDED.mode,current_job_id=EXCLUDED.current_job_id
+                        WHERE workers.last_seen_at < EXCLUDED.last_seen_at""",
+                        (worker_id, observed, observed, mode, current_job_id),
+                    )
+
+                operation = asyncio.create_task(report())
+                await asyncio.wait((operation,))
+                operation.result()
+        finally:
+            if conn is not None:
+                await conn.close()
+            if operation is not None:
+                operation.cancel()
+                await asyncio.gather(operation, return_exceptions=True)
+
+    @asynccontextmanager
+    async def diagnostic_connection(self):
+        # Separate read-only connections never borrow lifecycle transaction capacity.
+        async with await psycopg.AsyncConnection.connect(
+            self.conninfo,
+            autocommit=True,
+            connect_timeout=2,
+            row_factory=dict_row,
+            options="-c default_transaction_read_only=on -c statement_timeout=1000 "
+            "-c lock_timeout=1000 -c timezone=UTC",
+        ) as conn:
+            yield conn
+
+    async def database_probe(self):
+        async with self.diagnostic_connection() as conn:
+            await conn.execute("SELECT 1")
+
+    async def job_counts(self):
+        async with self.diagnostic_connection() as conn:
+            rows = await (
+                await conn.execute("SELECT status,count(*) AS count FROM jobs GROUP BY status")
+            ).fetchall()
+            counts = {r["status"]: r["count"] for r in rows}
+            return {
+                status: counts.get(status, 0)
+                for status in (
+                    "scheduled",
+                    "pending",
+                    "processing",
+                    "completed",
+                    "failed",
+                    "cancelled",
+                )
+            }
+
+    async def outbox_count(self):
+        async with self.diagnostic_connection() as conn:
+            return (
+                await (
+                    await conn.execute(
+                        "SELECT count(*) AS count FROM outbox WHERE published_at IS NULL"
+                    )
+                ).fetchone()
+            )["count"]
+
+    async def worker_counts(self):
+        async with self.diagnostic_connection() as conn:
+            rows = await (
+                await conn.execute(
+                    """SELECT mode,count(*) AS count FROM workers
+                WHERE last_seen_at > clock_timestamp() - %s::interval GROUP BY mode""",
+                    (timedelta(seconds=self.settings.presence_stale_seconds),),
+                )
+            ).fetchall()
+            return {
+                mode: next((r["count"] for r in rows if r["mode"] == mode), 0)
+                for mode in ("idle", "busy", "draining")
+            }
+
     async def _locked(self, conn, job_id):
         row = await (
             await conn.execute(

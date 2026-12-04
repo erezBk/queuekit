@@ -1,9 +1,9 @@
 # QueueKit
 
 Distributed background jobs with PostgreSQL as lifecycle authority and RabbitMQ as
-execution transport. Specs 01–05 implement immediate/scheduled mock email, webhook, report and batch
+execution transport. Specs 01–06 implement immediate/scheduled mock email, webhook, report and batch
 jobs, durable idempotency, leased execution, exponential failure retry and guarded
-manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Spec 06 adds operational health. There is no frontend.
+manual retry, filtered listing, waiting-job cancellation and expired-claim recovery. Diagnostic health reports dependencies, fresh capacity and work statistics. There is no frontend.
 
 ## Run
 
@@ -33,6 +33,7 @@ volumes retain their original initialization credentials when `.env` changes.
 
 ```sh
 curl -s http://localhost:8000/health/live
+curl -s http://localhost:8000/health
 curl -i http://localhost:8000/jobs \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: spec01-demo' \
@@ -110,14 +111,14 @@ A matching keyed submission still returns that cancelled job. No broker connecti
 is needed: stale or late prompts are acknowledged without execution. A 503 may
 mean cancellation committed: GET the current job; resending cancel is safe.
 
-## Verify specs 01–05
+## Verify the complete system
 
 ```sh
-python3 scripts/check-spec05.py
+python3 scripts/check-spec06.py
 ```
 
 This runs all regressions, lint/format, representative listing EXPLAIN plans and
-spec 01–05 Compose journeys, including killed-worker recovery, outage/drain safety,
+spec 01–06 Compose journeys, including killed-worker recovery, outage/drain safety,
 listing/cancellation while work waits and
 DB-only cancellation with RabbitMQ stopped. New HTTP/Store tests use an owned
 database per scenario. Cancellation tests force claim/scheduler winners and actual
@@ -213,6 +214,8 @@ Edit `.env` before Compose startup. Time values are seconds; defaults:
 | `QUEUEKIT_LEASE_MARGIN` | 1 | Conservative local ownership margin |
 | `QUEUEKIT_OUTAGE_WAIT` | 10 | Maximum per-attempt outage/reconciliation wait |
 | `QUEUEKIT_DRAIN_SECONDS` | 15 | Worker shutdown drain |
+| `QUEUEKIT_PRESENCE_INTERVAL` | 10 | Periodic presence report, including idle/long work |
+| `QUEUEKIT_PRESENCE_STALE_SECONDS` | 30 | Strict freshness age threshold; must exceed report interval |
 
 Intervals must be finite and positive; heartbeat plus DB timeout must be shorter than lease minus
 margin. Retry deadlines must fit the timestamp range; invalid configured budgets/delays
@@ -266,16 +269,14 @@ All four types support immediate and future schedules. Invalid fields/types/JSON
 PostgreSQL JSONB cannot store those values. There is no general body-size ceiling
 or additional string-length ceiling yet. Missing jobs return `404 job_not_found`.
 
-Worker presence updates and diagnostic `/health` remain spec 06 work;
-these routes do not return placeholder success. Independent maintenance scans expired
+Worker presence and diagnostic `/health` are implemented. Independent maintenance scans expired
 claims every 5s by default. Each transition locks and rechecks the scanned token and
 DB expiry, records `lease_expired` in matching history and schedules backoff or marks
 exhaustion. Recovery preserves charged attempts and creates no immediate intent.
 The scheduler alone promotes eligible retries. Unexpected maintenance/heartbeat
 faults fail the role visibly; expected outages retry. Uncertain renewal pauses local
 progress until a fresh locked ownership confirmation. No exactly-once external effects, PENDING prompt-
-loss repair, HA, DLQ or fairness/aging guarantee is claimed. Worker identity rows
-support attempt history only; they are not current presence evidence.
+loss repair, HA, DLQ or fairness/aging guarantee is claimed. Worker identity rows support attempt history and bounded reported presence; stale rows are retained.
 
 See [system design](docs/system-design.md), [assignment plan](docs/assignment-plan.md),
 [roadmap](docs/specs/README.md), [decisions](DECISIONS.md) and [AI usage](AI_USAGE.md).
@@ -312,3 +313,72 @@ Store inspection verifies `lease_expired` then `completed` history. Its process 
 also reproduce action/checkpoint-gap repetition, full-checkpoint exhaustion/reset,
 wire COMMIT-loss/rollback, DB pause, and graceful/bounded batch drain. All gates and
 fault controls live in test entry points; production has no test-control endpoint.
+
+## Diagnostic health and logging
+
+`GET /health/live` always returns `200 {"status":"alive"}` without dependency access.
+Compose uses only this liveness endpoint as the API container probe. `GET /health`
+returns the [exact diagnostic model](docs/design-questions/09-api-contract.md#health):
+503 unavailable if either required dependency is down/unknown; otherwise 200 degraded
+if statistics are missing or fresh idle+busy capacity is zero; otherwise 200 healthy.
+Busy-only is healthy; draining-only is degraded. Failed jobs and backlog do not change
+this policy. Diagnostic health never gates durable submission or repairs work.
+
+Counts are independent read-only observations. Jobs reports all six statuses with
+explicit zeroes; outbox counts unpublished intents; queue counts ready prompt copies,
+including duplicates and excluding unacknowledged reservations. Unknown statistics
+are null with a reason. Workers report fresh idle/busy/draining counts, with freshness
+strictly age < configured staleness according to DB wall time. Presence is reported
+capacity, not handler progress or permission to execute. One process UUID survives
+reconnects; restart creates another. Started time and attempt references are retained.
+There is no registry/history deletion policy; retained data can grow indefinitely.
+
+Each API process shares one active collection, without a historical cache. A disposable
+probe subprocess owns all DB/broker connections and emits completed sections as they
+arrive. HTTP waits at most five seconds for collection (plus event-loop/network
+scheduling); unfinished sections retain null/unknown and `probe_timeout`. At deadline
+the child is killed and reaped, closing its sockets without waiting for driver cancel.
+The slot stays occupied until reaping; callers arriving during cleanup return promptly
+with unknown sections and `probe_cleanup`. Database connections are read-only with
+1s SQL/lock limits and 2s connection timeout. Broker connection/passive inspection
+has a 2s budget, queue inspection 1s, close 1s, all within the parent deadline.
+A missing queue is `queue_missing` and is never created by health. Other section
+reasons are `probe_timeout`, `probe_failed` or `database_unavailable` for
+DB-dependent statistics that could not run. Top-level reasons are
+`database_unavailable`, `broker_unavailable`, `workers_unavailable`, `no_active_workers`,
+`job_counts_unavailable`, `queue_depth_unavailable`, `outbox_count_unavailable`.
+
+The process isolation costs an interpreter startup and short-lived connections per
+collection; it avoids dependence on Psycopg's potentially ten-second cancellation
+cleanup. It is intended for modest diagnostic polling, with no throughput/HA promise.
+Presence uses a separate repeatable autocommit statement and closes its private socket
+before cancelling a timed-out query; reporting cannot extend drain with a server-cancel
+handshake. Presence failures do not change leases, charge attempts or authorize work.
+
+QueueKit application logs across roles are one JSON object per line: UTC timestamp,
+severity, role, event and available job/worker/attempt-token context. Payloads, raw
+request bodies, credentials and idempotency keys are excluded. Unexpected faults keep
+exception type and stack locations, omitting exception text, source lines and locals.
+Uvicorn access/server output, third-party client diagnostics and Docker service output
+are separate, unnormalized streams; application JSON is identifiable by its object
+shape and role. No audit-log durability or maintenance-progress guarantee is claimed.
+
+The complete harness adds health/mode/stale/crash checks, dependency outage diagnostics,
+retained-volume restart and three-role JSON checks to all earlier journeys. Test-only
+wire stalls verify repeated concurrent calls finish below a six-second test tolerance,
+share one probe connection and release it before healthy recovery. These are finite
+local checks, not a production latency or resource-capacity guarantee.
+
+Presence ordering also covers uncertain server completion: confirm a DB wall-time
+sample before sending the UPSERT, then update only if that sample is newer than
+the stored last_seen_at. Closing a socket alone does not prove server rollback.
+This prevents a delayed busy report from replacing a newer idle/draining report
+without a new column or migration. The extra read costs one round trip. As with
+leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
+correction is not a separate operational feature in this assignment.
+
+The complete gate also runs `scripts/check-cleanup.py` against a uniquely tagged
+copy of its built image: create a live one-off, raise a controlled verifier failure,
+then use the same cleanup function and independently confirm container/volume/network/
+image removal. Cleanup explicitly includes owned one-offs that Compose down can miss
+when an attached verifier is interrupted. Only exact random project labels are used.

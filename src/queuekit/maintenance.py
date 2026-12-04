@@ -10,7 +10,7 @@ from queuekit.broker import Broker
 from queuekit.persistence import Store
 from queuekit.runtime import pause, run_role
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("queuekit.maintenance")
 
 
 async def publish(settings, stop):
@@ -18,6 +18,7 @@ async def publish(settings, stop):
     while not stop.is_set():
         try:
             async with Broker(settings) as broker:
+                log.info("publisher_connected")
                 while not stop.is_set():
                     intents = await store.pending_intents()
                     for intent in intents:
@@ -25,7 +26,10 @@ async def publish(settings, stop):
                             break
                         await broker.publish(intent["job_id"], intent["priority"])
                         await store.mark_published(intent["id"])
-                        log.info("published job_id=%s intent_id=%s", intent["job_id"], intent["id"])
+                        log.info(
+                            "published",
+                            extra={"job_id": intent["job_id"], "intent_id": intent["id"]},
+                        )
                     if not intents:
                         await pause(stop, settings.retry_interval)
         except (
@@ -35,7 +39,7 @@ async def publish(settings, stop):
             AMQPException,
             ChannelInvalidStateError,
         ) as exc:
-            log.warning("publisher_retry error=%s", type(exc).__name__)
+            log.warning("publisher_retry", extra={"error_type": type(exc).__name__})
             await pause(stop, settings.retry_interval)
 
 
@@ -45,9 +49,9 @@ async def schedule(settings, stop):
         try:
             count = await store.promote_due()
             if count:
-                log.info("scheduled_promoted count=%s", count)
+                log.info("scheduled_promoted", extra={"count": count})
         except (psycopg.Error, TimeoutError, OSError) as exc:
-            log.warning("scheduler_retry error=%s", type(exc).__name__)
+            log.warning("scheduler_retry", extra={"error_type": type(exc).__name__})
         await pause(stop, settings.scheduler_interval)
 
 
@@ -59,11 +63,17 @@ async def recover(settings, stop):
                 if stop.is_set():
                     break
                 if await store.recover(candidate["id"], candidate["ownership_token"]):
-                    log.info("lease_recovered job_id=%s", candidate["id"])
+                    log.info(
+                        "lease_recovered",
+                        extra={
+                            "job_id": candidate["id"],
+                            "attempt_token": candidate["ownership_token"],
+                        },
+                    )
         except (psycopg.Error, TimeoutError, OSError) as exc:
             # An uncertain transition can be rescanned: its observed token and
             # unresolved history are rechecked under the job lock on every write.
-            log.warning("recovery_retry error=%s", type(exc).__name__)
+            log.warning("recovery_retry", extra={"error_type": type(exc).__name__})
         await pause(stop, settings.recovery_interval)
 
 

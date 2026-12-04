@@ -256,3 +256,73 @@ image tag was retained. An earlier snapshot passed 111 tests but stopped at the 
 Ruff line-length issue; it also cleaned up. Only the 113-test final snapshot is
 completion evidence. Source Ruff and diff whitespace checks passed. No runtime code
 changed after that snapshot; final updates record evidence and reconcile comments.
+
+## Spec 06 implementation and verification — 2026-12-03
+
+User requested implementation and explicitly approved D1–D6 plus expanded real-service
+seams and test-only concurrency/stall controls. Codex implemented supervised presence,
+read-only diagnostic statistics and passive broker inspection, exact /health policy,
+shared JSON role logging, liveness-only container probing and the complete owned
+Compose verification harness. No package/server upgrades, migration or network
+research was required. Existing source and pinned client implementation were read.
+
+Observed failing Store presence, worker busy/drain, HTTP health and process-log
+contracts before their implementations. Real DB locks and authenticated wire reply
+loss exercise bounded failure; repeated batches of concurrent HTTP calls exercise
+one shared probe, socket cleanup and restored health. Tests continue through public
+HTTP, Store and broker/process seams; no production fault endpoints were added.
+
+Review identified that normal Psycopg cancellation can add ten seconds, affecting
+both diagnostics and final reporting. Health therefore owns connections in one
+killable probe subprocess; presence closes its private autocommit socket before
+cancelling the query. A further idle-exit review added a best-effort draining report
+inside the existing shutdown budget. Structured exception diagnostics intentionally
+omit raw messages/source/locals; earlier free-text fault assertions were updated to
+role_failed/error_type events while retaining process exit and lifecycle assertions.
+Pinned Ruff corrected formatting. Full final evidence and any harness corrections
+are recorded in spec 06; targeted passes alone are not completion evidence.
+
+Further review reproduced a real late-write bug: a BEFORE INSERT advisory-lock gate
+let an uncertain busy report commit after a newer draining report. The failing test
+observed busy overwrite draining. Presence now confirms DB time before issuing its
+write and conditionally accepts only newer timestamps. This retains the existing
+schema and protects mode ordering after socket closure. The owned Compose restart
+also exposed that Docker can remap an ephemeral host port on restart; the harness
+now rediscovers the API port. The earlier full snapshot passed its tests but failed
+that restart check, and independently cleaned up; it is not final completion evidence.
+
+Production-entry review found that python -m assigns __main__, bypassing configuration
+limited to the queuekit logger. A new actual production-entry worker test failed
+without claim/outcome events; canonical worker/maintenance logger names fixed it.
+The composed check now requires job/claim/outcome/publication events, not merely
+role metadata. The in-progress intermediate gate was stopped for this correction.
+That interruption exposed an attached one-off container racing Compose down. Cleanup
+now explicitly removes containers bearing only its random owned project label before
+down, then verifies all inventories and the unique image. A controlled live-one-off
+failure check passed and is included in the final harness as check-cleanup.py.
+Earlier 123/124-test snapshots, the interrupted snapshot and the temporary helper
+interface mismatch are not final completion evidence. Source/helpers remain fixed
+during the final run. All intermediate owned resources were separately reconciled.
+
+The stable 0a55a18 run passed 126 tests, lint/format, plans and all prior composed
+journeys, then exposed an overly strict log assertion against a newly recreated idle
+worker whose earlier container logs had been discarded. The operational demo now
+completes a fresh job on that current production worker before asserting its events.
+The failed gate independently cleaned up. This is a harness correction; runtime
+code and the 126-test suite are unchanged. Final completion still requires the
+corrected complete gate to exit successfully.
+
+
+Final complete `python3 scripts/check-spec06.py` exited 0 on source
+`0de6aa15715e3655161f9bd8c2d7f3f5b6ba55a5`, project
+`queuekit-spec06-89d6e4908a42`: 126 tests in 300.74s, pinned Ruff, 2,000-row listing/
+diagnostic plans, all spec 01–06 Compose journeys, production contextual logs,
+retained-volume restart/result/key binding, liveness/outage/migration gating, and
+independently confirmed cleanup. The reproducible live-one-off failure cleanup check
+also passed. A separate corrected operational demo passed all modes/log/restart
+checks and development-project cleanup. Earlier failed/interrupted gates remain
+historical. Runtime/harness/test files were unchanged during the successful final
+run; subsequent edits only close documentation. No network research, dependency
+upgrade, migration or external submission was performed. Finite race/fault tests,
+reported presence and local timing tolerances do not imply production SLO/HA,
+maintenance progress, bounded retained storage or exactly-once external effects.
