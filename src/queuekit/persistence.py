@@ -45,47 +45,89 @@ class Store:
                 yield conn
 
     async def submit(self, submission, key=None):
-        candidate = uuid4()
         async with self.connection() as conn:
-            # Existing-key resolution precedes new-work eligibility; validation precedes this call.
-            if key is not None:
-                existing = await self._existing(conn, submission, key)
-                if existing:
-                    return existing, False
-            now = (await (await conn.execute("SELECT clock_timestamp() AS now")).fetchone())["now"]
-            scheduled = submission.scheduled_at is not None and submission.scheduled_at > now
-            row = await (
+            result = await self._submit(conn, submission, key)
+        return result  # connection context has confirmed COMMIT
+
+    async def _submit(self, conn, submission, key=None):
+        candidate = uuid4()
+        # Existing-key resolution precedes new-work eligibility; validation precedes this call.
+        if key is not None:
+            existing = await self._existing(conn, submission, key)
+            if existing:
+                return existing, False
+        now = (await (await conn.execute("SELECT clock_timestamp() AS now")).fetchone())["now"]
+        scheduled = submission.scheduled_at is not None and submission.scheduled_at > now
+        row = await (
+            await conn.execute(
+                """INSERT INTO jobs (id,type,payload,status,priority,max_attempts,
+                requested_scheduled_at,available_at,created_at,idempotency_key,
+                completed_item_count)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (idempotency_key) DO NOTHING RETURNING *""",
+                (
+                    candidate,
+                    submission.type,
+                    Jsonb(submission.payload),
+                    "scheduled" if scheduled else "pending",
+                    submission.priority,
+                    self.settings.max_attempts,
+                    submission.scheduled_at,
+                    submission.scheduled_at if scheduled else now,
+                    now,
+                    key,
+                    0 if submission.type == "batch" else None,
+                ),
+            )
+        ).fetchone()
+        if row is None:
+            existing = await self._existing(conn, submission, key)
+            if existing is None:
+                raise psycopg.OperationalError("Concurrent key winner could not be resolved")
+            result = existing, False
+        else:
+            if not scheduled:
+                await self._intent(conn, candidate, now)
+            result = Job.from_row(row), True
+        return result
+
+    async def submit_workload(self, workload):
+        submissions = workload.submissions()  # Validate the complete mix before any writes.
+        manifest = workload.model_dump(mode="json", exclude={"request_id"})
+        async with self.connection() as conn:
+            inserted = await (
                 await conn.execute(
-                    """INSERT INTO jobs (id,type,payload,status,priority,max_attempts,
-                    requested_scheduled_at,available_at,created_at,idempotency_key,
-                    completed_item_count)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (idempotency_key) DO NOTHING RETURNING *""",
-                    (
-                        candidate,
-                        submission.type,
-                        Jsonb(submission.payload),
-                        "scheduled" if scheduled else "pending",
-                        submission.priority,
-                        self.settings.max_attempts,
-                        submission.scheduled_at,
-                        submission.scheduled_at if scheduled else now,
-                        now,
-                        key,
-                        0 if submission.type == "batch" else None,
-                    ),
+                    """INSERT INTO workloads (request_id,manifest,job_ids)
+                    VALUES (%s,%s,'{}') ON CONFLICT (request_id) DO NOTHING
+                    RETURNING request_id""",
+                    (workload.request_id, Jsonb(manifest)),
                 )
             ).fetchone()
-            if row is None:
-                existing = await self._existing(conn, submission, key)
-                if existing is None:
-                    raise psycopg.OperationalError("Concurrent key winner could not be resolved")
-                result = existing, False
+            if inserted:
+                jobs = [await self._submit(conn, submission) for submission in submissions]
+                ids = [job.id for job, _ in jobs]
+                await conn.execute(
+                    "UPDATE workloads SET job_ids=%s WHERE request_id=%s",
+                    (ids, workload.request_id),
+                )
             else:
-                if not scheduled:
-                    await self._intent(conn, candidate, now)
-                result = Job.from_row(row), True
-        return result  # connection context has confirmed COMMIT
+                receipt = await (
+                    await conn.execute(
+                        "SELECT *, manifest=%s AS matches FROM workloads WHERE request_id=%s",
+                        (Jsonb(manifest), workload.request_id),
+                    )
+                ).fetchone()
+                if not receipt["matches"]:
+                    raise Rejection(
+                        409, "workload_conflict", "This request ID belongs to a different workload."
+                    )
+                ids = receipt["job_ids"]
+        return {
+            "request_id": str(workload.request_id),
+            "total": len(ids),
+            "job_ids": [str(job_id) for job_id in ids],
+            "replayed": not bool(inserted),
+        }
 
     async def _intent(self, conn, job_id, now):
         await conn.execute(

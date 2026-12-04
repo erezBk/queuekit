@@ -1,13 +1,24 @@
 # Design Decisions
 
-## Planned dashboard extension: test workload burst
+## Dashboard extension: test workload burst and health stream
 
 User accepted a one-time server-generated mix of ordinary mock jobs, with
 explanatory UI copy, to help reviewers observe backlog and worker behavior.
 Use normal submission and durable job/outbox publication. This demonstrates
 processing behavior; it does not measure concurrent HTTP submission capacity.
-Only design direction is agreed: limits, endpoint, failure/idempotency semantics
-and implementation remain pending. See [client discussion](docs/design-questions/10-client-app.md).
+User subsequently authorized Vue 3/TypeScript/Vite/Tailwind implementation.
+`POST /workloads` accepts 1–100 jobs, creates ordinary jobs/outbox intents and a
+durable receipt atomically, and uses a UUID request ID to replay the same job IDs
+or reject changed input. A fifth receipt table is the cost of all-or-nothing,
+retryable bursts; no separate generator lifecycle or partial acceptance is needed.
+The 100-job bound keeps this inside the existing bounded transaction model.
+
+Health SSE shares one subscriber-driven sampling loop per API process, reuses
+the existing health collector and retains only the latest frame per slow client.
+This avoids one polling loop/probe per browser and unbounded event buffering.
+SSE is latest-state delivery without durable replay. Job polling stays separate.
+Same-origin proxies serve production (Nginx) and development (Vite), avoiding an
+additional CORS contract. See [client discussion](docs/design-questions/10-client-app.md).
 
 Architectural decisions are recorded as agreed. Spec 00–03 implementation records
 below supersede earlier pending protocol statements; later-milestone details remain

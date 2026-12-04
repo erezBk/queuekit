@@ -1,5 +1,16 @@
 # Behavioral verification
 
+Dashboard extension seams were confirmed on 2026-12-04. The complete current
+backend gate is `python scripts/check-spec06.py`; it includes real HTTP burst
+creation/replay/conflict/validation and repeated health SSE observations.
+The verified run passed 128 tests plus the existing composed delivery journeys.
+Browser journeys live in `client/e2e/dashboard.spec.ts`; from `client/`, run
+`npm run test:e2e` against a running disposable backend/dashboard, or set
+`DASHBOARD_URL` for a containerized dashboard. These create a few real mock jobs.
+They cover submit/inspect/cancel, configurable polling, workload bursts, SSE and
+phone-width overflow. See [client evidence](../docs/design-questions/10-client-app.md#verification-evidence--2026-12-04)
+for executed results and coverage limits.
+
 Spec 01's seams and spec 02's additional operations, D1–D6 and deterministic
 worker startup controls were explicitly accepted on 2026-12-03. Run all checks on fresh owned resources:
 

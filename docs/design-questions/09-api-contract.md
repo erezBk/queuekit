@@ -21,6 +21,17 @@ the existing lifecycle, retry-cycle and health agreements.
 | Retry | POST /jobs/{id}/retry | 200 Job |
 | Health | GET /health | 200 healthy/degraded; 503 unavailable |
 | Agreed liveness | GET /health/live | 200 {"status":"alive"} |
+| Dashboard health stream | GET /health/stream | 200 text/event-stream, named health events |
+| Dashboard workload burst | POST /workloads | 201 receipt; 200 same-input replay |
+
+The dashboard extensions were directly authorized on 2026-12-04. Their concrete
+contracts and trade-offs are recorded in [the client topic](10-client-app.md#implementation-authorization--2026-12-04)
+and [README](../../README.md#admin-dashboard). SSE carries the exact Health JSON
+model, including unavailable observations, in event data. Workloads require a
+UUID request_id, strict per-type counts totaling 1–100 and optional priority 1–3;
+success returns request_id/total/job_ids/replayed. Receipt/jobs/outbox are atomic,
+same normalized input replays IDs, and changed input under the same UUID is 409.
+Existing single-job and health HTTP behavior remains as below.
 
 201 describes an already durably created resource, though execution is asynchronous;
 202 is an alternative. Command routes avoid arbitrary status PATCHes. Responses are

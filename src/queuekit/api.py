@@ -8,24 +8,31 @@ from uuid import UUID
 import psycopg
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from queuekit.health import Health
+from queuekit.health_stream import HealthStream
 from queuekit.models import Job, JobPage, ListQuery, Rejection, RetryRequest, Submission
 from queuekit.persistence import Store
 from queuekit.runtime import configure_logging
+from queuekit.workloads import WorkloadRequest
 
 health = Health()
+health_stream = HealthStream(health)
 
 
 @asynccontextmanager
 async def lifespan(app):
     configure_logging("api")
     log.info("role_started")
-    yield
-    log.info("role_stopping")
-    await health.close()
+    health_stream.start()
+    try:
+        yield
+    finally:
+        log.info("role_stopping")
+        await health_stream.close()
+        await health.close()
 
 
 app = FastAPI(title="QueueKit", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -74,6 +81,8 @@ async def unavailable_handler(request, exc):
         )
     elif request.method == "POST" and request.url.path.endswith("/cancel"):
         message = "Cancellation may have committed. GET the current job; resending cancel is safe."
+    elif request.method == "POST" and request.url.path == "/workloads":
+        message = "Workload may have committed. Resend the same input and request_id."
     elif request.method == "POST":
         message = (
             "Submission may have committed. Retry the same input with the same Idempotency-Key."
@@ -96,6 +105,15 @@ async def live():
 async def diagnostics():
     data = await health.get()
     return JSONResponse(status_code=503 if data["status"] == "unavailable" else 200, content=data)
+
+
+@app.get("/health/stream")
+async def stream_health():
+    return StreamingResponse(
+        health_stream.events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/jobs", response_model=Job)
@@ -125,6 +143,13 @@ async def submit(body: Submission, request: Request, idempotency_key: str | None
         content=job.model_dump(mode="json"),
         headers={"Location": f"/jobs/{job.id}"} if created else None,
     )
+
+
+@app.post("/workloads")
+async def submit_workload(body: WorkloadRequest):
+    result = await store.submit_workload(body)
+    log.info("workload_submitted", extra={"request_id": str(body.request_id)})
+    return JSONResponse(status_code=200 if result["replayed"] else 201, content=result)
 
 
 @app.get("/jobs", response_model=JobPage)
