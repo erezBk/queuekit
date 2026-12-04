@@ -50,3 +50,6 @@ and message retries do not consume execution attempts without a committed claim.
 [Missing-job decision and quarantine explanation](../design-questions/01-job-source-of-truth.md#follow-up-a-message-references-a-missing-job).
 Baseline missing-job disposition is diagnostic logging plus acknowledgement after
 authoritative confirmation. DLQ handling is an optional future enhancement.
+
+Future-session handoff: [implementation task](../gap-tasks/dlq.md).
+Task preparation does not accept the unresolved policies or test controls.

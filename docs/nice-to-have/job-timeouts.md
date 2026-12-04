@@ -32,3 +32,6 @@ Demonstrate a healthy renewing handler exceeding its runtime limit, no premature
 timeout below the limit, durable outcome and retry/exhaustion behavior, and safe
 ownership/completion/shutdown races. Confirm behavioral seams and deterministic
 clock/action controls before adding tests.
+
+Future-session handoff: [implementation task](../gap-tasks/job-timeouts.md).
+Task preparation does not accept the unresolved policies or test controls.

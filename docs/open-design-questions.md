@@ -1,5 +1,14 @@
 # Open Design Questions
 
+## Gap implementation handoffs — 2026-12-04
+
+User requested task writeups for separate sessions, with no implementation this
+turn. See [handoff index](gap-tasks/README.md). The two-worker gate proof reuses
+existing capability. Timeout/DLQ policies remain unresolved. Autoscaling is an
+optional unaccepted proposal with process ownership, metric, hysteresis and safe
+scale-in choices; see [scaling discussion](design-questions/12-worker-scaling.md).
+
+
 ## Assignment coverage audit — 2026-12-04
 
 Current logging scope: structured Job Log model for existing JSON process output.
