@@ -1,5 +1,14 @@
 # Design Decisions
 
+## Planned dashboard extension: test workload burst
+
+User accepted a one-time server-generated mix of ordinary mock jobs, with
+explanatory UI copy, to help reviewers observe backlog and worker behavior.
+Use normal submission and durable job/outbox publication. This demonstrates
+processing behavior; it does not measure concurrent HTTP submission capacity.
+Only design direction is agreed: limits, endpoint, failure/idempotency semantics
+and implementation remain pending. See [client discussion](docs/design-questions/10-client-app.md).
+
 Architectural decisions are recorded as agreed. Spec 00–03 implementation records
 below supersede earlier pending protocol statements; later-milestone details remain
 open where indicated.

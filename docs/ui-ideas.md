@@ -28,6 +28,18 @@ References: [priority discussion](design-questions/05-priority.md),
 
 ## Future additions
 
+Mixed workload form proposed by user: enter quantities per job type and submit
+one server-generated workload while observing the dashboard. Burst versus
+sustained load and the endpoint contract remain under discussion in the
+[client topic](design-questions/10-client-app.md#mixed-workload-generator--proposal-under-discussion).
+This proposal does not authorize implementation or bypass normal job submission.
+
+2026-12-04: user requested an admin-dashboard mockup with a central system canvas,
+health statistics delivered via SSE, job listing polled at a dropdown-selected
+interval, and new-job submission. See [client discussion](design-questions/10-client-app.md).
+This is the requested design direction; runtime SSE and frontend implementation
+remain to be planned. Existing health supports aggregate worker modes only.
+
 Append concrete UI ideas here with their context, user value, status, and backend
 dependencies. Do not silently turn suggestions into agreed frontend scope.
 
