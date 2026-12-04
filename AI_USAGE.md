@@ -337,3 +337,35 @@ run; subsequent edits only close documentation. No network research, dependency
 upgrade, migration or external submission was performed. Finite race/fault tests,
 reported presence and local timing tolerances do not imply production SLO/HA,
 maintenance progress, bounded retained storage or exactly-once external effects.
+
+
+## Job Log model — 2026-12-04
+
+Codex rechecked the assignment's optional Job Log shape and corrected an earlier
+inference that it required persistent storage. The user explicitly excluded
+persistence, accepted job_id/level/message/metadata/timestamp and requested
+implementation plus regressions on impl/server-gaps. An earlier same-transaction
+DB logging proposal was rejected after discussing business/logging failure
+coupling; no persistence mechanism was implemented.
+
+Codex added a dedicated Pydantic JobLog output model and integrated it centrally
+with JsonFormatter for job-associated records across existing roles. It reused
+allowlisted diagnostic context and preserved established event/severity/top-level
+fields. Non-job operational output and stderr destination remain unchanged. No
+migration, business transaction, database handler, retrieval API or dependency
+upgrade was added.
+
+Verification reuses the approved real HTTP/production process-output seam. The
+extended logging assertion failed first with KeyError: level (one failed, one
+passed), then both targeted logging tests passed in 12.05s against isolated real
+PostgreSQL/RabbitMQ. Both projects independently confirmed resource cleanup.
+Final complete regression evidence follows.
+
+Full gate: `python3 scripts/check-spec06.py` exited 0 in isolated project
+`queuekit-spec06-29e52ae4854b`: **128 passed in 310.03s**, Ruff lint and format
+(56 Python files), representative query plans, all spec 01–06 Compose journeys,
+three-role JSON logs, recovery/batches, retained-volume restart and independently
+confirmed success/failure cleanup passed. The runtime/test source snapshot was
+unchanged after this successful gate; subsequent edits only record evidence.
+Targeted logging tests separately passed 2/2 in 12.05s after the deliberate red.
+No frontend code changed; no frontend-specific checks were rerun.

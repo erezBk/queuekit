@@ -2,10 +2,11 @@
 
 ## Assignment coverage audit — 2026-12-04
 
-Follow-up: optional/recommended [persistent Job Log model](nice-to-have/job-logs.md)
-is absent and has no selected design/spec. Existing structured JSON process output
-does not implement that data model; see the audit's Job Log clarification. No new
-storage or runtime behavior is agreed.
+Current logging scope: structured Job Log model for existing JSON process output.
+User explicitly excludes planning/implementing persistence. The PostgreSQL proposal
+is superseded, not deferred. Fields are accepted and integrated with the existing formatter; see
+[Job Log topic](design-questions/11-job-logs.md#job-log-model--structured-output-only).
+Diagnostic failure isolation remains agreed.
 
 [Checklist audit](assignment-coverage.md): job runtime timeout enforcement is absent
 and has no selected policy/spec; its previously missing dedicated planning record

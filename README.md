@@ -449,7 +449,14 @@ request bodies, credentials and idempotency keys are excluded. Unexpected faults
 exception type and stack locations, omitting exception text, source lines and locals.
 Uvicorn access/server output, third-party client diagnostics and Docker service output
 are separate, unnormalized streams; application JSON is identifiable by its object
-shape and role. No audit-log durability or maintenance-progress guarantee is claimed.
+shape and role. Job-associated events additionally use the `JobLog` model:
+`job_id`, `level` (`info`/`warning`/`error`), `message`, `metadata` and UTC `timestamp`.
+Messages retain the existing stable event names; metadata contains allowlisted
+role/module and diagnostic context. Existing top-level severity/event/context
+fields remain for compatibility. Events without an associated job remain ordinary
+operational records. Logs go only to stderr; no log table, persistence pipeline or
+log retrieval API is planned or implemented. Logging remains best-effort diagnostic
+output, without audit-log durability or a maintenance-progress guarantee.
 
 The complete harness adds health/mode/stale/crash checks, dependency outage diagnostics,
 retained-volume restart and three-role JSON checks to all earlier journeys. Test-only

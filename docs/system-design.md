@@ -988,3 +988,21 @@ listing/diagnostic query plans, all earlier composed journeys, production contex
 logs, retained restart and independent owned cleanup. See its completion record
 for the acceptance map, review fixes, commands and finite limitations. All required
 milestones are closed; optional/deferred features remain outside delivered scope.
+
+## Job Log model — structured output only
+
+Agreed 2026-12-04: use a structured Job Log model for logging, emitted through the
+existing JSON process output. Do not plan or implement application-owned log
+persistence: no job_logs table, database logging handler, storage pipeline,
+retention system or persisted-log retrieval API. This supersedes the earlier
+PostgreSQL storage proposal and all pending persistence planning.
+
+Logging remains best-effort diagnostic output; failures must not roll back job
+transitions, change business outcomes or cause action replay. Jobs and
+job_attempts remain authoritative. Docker/runtime collection of stderr remains
+external to the application. The accepted JobLog model is implemented for
+job-associated output, with UUID job_id, info/warning/error level, message, safe metadata and UTC timestamp.
+Existing event/severity and top-level context are retained for compatibility.
+Messages use stable event names. Non-job operational records keep their format.
+
+See [job-log discussion](design-questions/11-job-logs.md).

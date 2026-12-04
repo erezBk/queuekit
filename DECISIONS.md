@@ -609,3 +609,21 @@ This prevents a delayed busy report from replacing a newer idle/draining report
 without a new column or migration. The extra read costs one round trip. As with
 leases/freshness, this assumes a reasonably synchronized DB wall clock; clock
 correction is not a separate operational feature in this assignment.
+
+## Job Log model — structured output only
+
+Agreed 2026-12-04: use a structured Job Log model for logging, emitted through the
+existing JSON process output. Do not plan or implement application-owned log
+persistence: no job_logs table, database logging handler, storage pipeline,
+retention system or persisted-log retrieval API. This supersedes the earlier
+PostgreSQL storage proposal and all pending persistence planning.
+
+Logging remains best-effort diagnostic output; failures must not roll back job
+transitions, change business outcomes or cause action replay. Jobs and
+job_attempts remain authoritative. Docker/runtime collection of stderr remains
+external to the application. The accepted JobLog model is implemented for
+job-associated output, with UUID job_id, info/warning/error level, message, safe metadata and UTC timestamp.
+Existing event/severity and top-level context are retained for compatibility.
+Messages use stable event names. Non-job operational records keep their format.
+
+See [job-log discussion](docs/design-questions/11-job-logs.md).

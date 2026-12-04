@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import datetime
 
 from test_http import EMAIL, request, running_api
 from test_recovery_process import processes, wait_status
@@ -58,5 +59,18 @@ def test_production_module_entrypoint_emits_claim_and_outcome_context(isolated_d
                     assert observed["role"] == "worker"
                     assert observed["job_id"] == job["id"]
                     assert observed["worker_id"] and observed["attempt_token"]
+                    assert observed["level"] == "info"
+                    assert observed["message"] == event
+                    assert observed["metadata"] == {
+                        "role": "worker",
+                        "module": "queuekit.worker",
+                        "worker_id": observed["worker_id"],
+                        "attempt_token": observed["attempt_token"],
+                        **({"failed": False} if event == "outcome_recorded" else {}),
+                    }
+                    assert (
+                        datetime.fromisoformat(observed["timestamp"]).utcoffset().total_seconds()
+                        == 0
+                    )
 
     asyncio.run(scenario())

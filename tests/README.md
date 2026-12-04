@@ -213,3 +213,21 @@ Final spec 06 evidence: source `0de6aa1`, fresh project
 126 tests passed in 300.74s, Ruff/format, listing+diagnostic plans, all composed
 journeys, production role context, retained restart and independent success/failure
 cleanup. See the [full acceptance map](../docs/specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations).
+
+## JobLog output model verification — 2026-12-04
+
+The existing production-module process-output test asserts job_id, info level,
+stable event-name message, allowlisted metadata and UTC timestamp, alongside
+legacy event/severity/context fields. Payload/key exclusion remains covered by
+the other process-output scenario. No new test seam, persistence, migration or
+business-state control was introduced. The new assertion failed before the model
+was wired in, then passed against real PostgreSQL/RabbitMQ.
+
+Full gate: `python3 scripts/check-spec06.py` exited 0 in isolated project
+`queuekit-spec06-29e52ae4854b`: **128 passed in 310.03s**, Ruff lint and format
+(56 Python files), representative query plans, all spec 01–06 Compose journeys,
+three-role JSON logs, recovery/batches, retained-volume restart and independently
+confirmed success/failure cleanup passed. The runtime/test source snapshot was
+unchanged after this successful gate; subsequent edits only record evidence.
+Targeted logging tests separately passed 2/2 in 12.05s after the deliberate red.
+No frontend code changed; no frontend-specific checks were rerun.

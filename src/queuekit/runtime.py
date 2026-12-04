@@ -8,6 +8,7 @@ import traceback
 from datetime import UTC, datetime
 
 from queuekit.config import Settings
+from queuekit.job_logging import JobLog
 
 
 class JsonFormatter(logging.Formatter):
@@ -47,6 +48,22 @@ class JsonFormatter(logging.Formatter):
                 {"file": frame.filename, "line": frame.lineno, "function": frame.name}
                 for frame in traceback.extract_tb(record.exc_info[2])
             ]
+        if data.get("job_id") is not None:
+            entry = JobLog(
+                job_id=data["job_id"],
+                level="error"
+                if record.levelno >= logging.ERROR
+                else ("warning" if record.levelno >= logging.WARNING else "info"),
+                message=record.getMessage(),
+                metadata={
+                    key: value
+                    for key, value in data.items()
+                    if key not in ("job_id", "timestamp", "severity", "event")
+                },
+                timestamp=datetime.fromtimestamp(record.created, UTC),
+            )
+            # Retain established event/severity/context fields for existing consumers.
+            data.update(entry.model_dump(mode="json"))
         return json.dumps(data, default=str)
 
 
