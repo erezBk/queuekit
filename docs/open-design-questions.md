@@ -1,5 +1,16 @@
 # Open Design Questions
 
+## Assignment coverage audit — 2026-12-04
+
+[Checklist audit](assignment-coverage.md): job runtime timeout enforcement is absent
+and has no selected policy/spec; its previously missing dedicated planning record
+is now [job timeouts](nice-to-have/job-timeouts.md). The existing [DLQ backlog](nice-to-have/dlq.md)
+remains deferred and unimplemented. Multiworker capability has atomic-claim evidence
+but no dedicated simultaneous two-live-worker execution demonstration was found.
+Bounded shutdown and native returned-message priority are existing qualifications,
+not new decisions. Autoscaling is outside the assignment lists and has no policy.
+The audit authorizes no application changes or new test seams.
+
 ## Client workload burst follow-ups
 
 Resolved for the directly authorized dashboard implementation: cap 100,

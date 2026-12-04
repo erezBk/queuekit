@@ -5,12 +5,13 @@
 - **Phase:** specs 00–06 and the directly authorized dashboard extension implemented and verified on `impl/client-app`.
 - **Latest work:** [Spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations), final source `0de6aa1`: fresh complete gate exited 0, 126 tests in 300.74s, Ruff, query plans, all composed journeys, retained restart and independent cleanup.
 - **Authorization:** user directly requested Vue 3 + TypeScript + Vite + Tailwind implementation/server integration, resumed after switching branch, and confirmed real HTTP SSE/workload and browser submit/inspect/cancel/polling test seams on 2026-12-04. Prior backend authorizations remain.
+- **Latest coverage review:** [assignment checklist audit](assignment-coverage.md) compares all Must/Should/Nice items with source and prior executed evidence. Missing optional features: runtime timeouts (previously only mentioned/excluded; now a design backlog) and DLQ (existing deferred backlog). Multiworker capability lacks a dedicated simultaneous two-process execution demonstration. Existing qualifications: bounded 15s graceful drain and native returned-message priority exception. No new policy proposed or accepted; no tests rerun for this audit.
 - **Awaiting input:** none required. See [client implementation record](design-questions/10-client-app.md#implementation-authorization--2026-12-04) for choices made within this request.
 - **Latest client work:** [Dashboard evidence](design-questions/10-client-app.md#verification-evidence--2026-12-04): full isolated gate exited 0, 128 backend tests in 321.39s, production type/build/container checks and 2 Chromium journeys through Nginx; desktop/mobile screenshots inspected. Live health SSE, job controls/polling, modals and atomic 1–100-job bursts are connected to the server.
 - **Latest UI refinement:** user-requested default dark theme with a persistent header theme toggle; shared semantic palettes cover canvas, statuses, forms and dialogs. Browser toggle/reload checks and visual review recorded in the client topic.
-- **Next planned work:** user review of the running dashboard; no required implementation work remains. Earlier mockup-only restrictions are superseded by explicit implementation authorization. Known limits are in the client evidence record.
+- **Next planned discussion:** review the surfaced assignment gaps with the user; no specific solution or implementation proposal is awaiting agreement. Dashboard review remains available. Earlier mockup-only restrictions are superseded by explicit implementation authorization. Known client limits are in the client evidence record.
 - **Agreed baseline:** PostgreSQL, FastAPI/Pydantic, direct SQL/no ORM; four core lifecycle tables plus a workload receipt table from the dashboard extension; existing API contracts and shared durable quorum queue with accepted native returned-priority exception. Specs 00–06 complete the backend; the client topic records extension contracts.
-- **Deferred scope:** optional DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
+- **Deferred scope:** optional job runtime timeouts, DLQ, aging, post-publication PENDING repair, policy/admin controls and maintenance-progress monitoring; queue-load autoscaling has no selected policy and is not an assignment checklist item. Frontend ideas stay in [UI backlog](ui-ideas.md). Q3 remains deferred.
 
 Maintain this section after every design-discussion turn, including explanations
 without agreement. It controls where to resume; [system-design.md](system-design.md)
@@ -65,6 +66,7 @@ Implement Nice to Have features only after mandatory requirements are complete a
 if time allows. Track each encountered feature in a dedicated file under
 `docs/nice-to-have/`, using short filenames. Current record:
 [dead-letter queue for poison messages](nice-to-have/dlq.md) and
+[job runtime timeouts](nice-to-have/job-timeouts.md), plus
 [post-publication PENDING delivery-loss repair](nice-to-have/pending-delivery-repair.md). These records preserve
 future work; they do not promote optional features into required scope.
 

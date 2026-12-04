@@ -1,0 +1,66 @@
+# Assignment checklist coverage
+
+Reviewed 2026-12-04 against the original assignment PDF, pages 6–7, current source
+`b3a1df6`, tests, and recorded spec/client verification evidence. This is a source
+and evidence audit; the runtime suite was not rerun for this review. It does not
+authorize new implementation or accept any new policy.
+
+## Must Have
+
+| Assignment item | Current coverage | Evidence / qualification |
+| --- | --- | --- |
+| Python 3.11+ | Implemented | Python 3.15 runtime in Dockerfile and pyproject.toml satisfies the minimum; running under Python 3.11 itself is not supported. |
+| Web framework | Implemented | FastAPI routes in src/queuekit/api.py. |
+| Relational database for persistence | Implemented | PostgreSQL, migrations and direct SQL Store in src/queuekit/persistence.py. |
+| Queue/cache technology | Implemented | Durable RabbitMQ quorum queue in src/queuekit/broker.py. |
+| Separate worker process | Implemented | python -m queuekit.worker, separate Compose service; HTTP completion process test. |
+| Exponential backoff, three attempts | Implemented | Defaults: immediate first claim, then 30s and 60s delays; stored budget three. tests/test_retry.py verifies default delays/exhaustion; tests/test_schedule_http.py exercises processing. |
+| Priority-based processing | Implemented with agreed limitation | Outbox ordering and fresh broker selection prioritize higher values; non-preemptive, idle-only receiving. tests/test_control_transport.py proves ordered selection and A/C/B execution. Native returned messages have an explicitly accepted priority exception; no global handler-start/completion order across workers is guaranteed. |
+| Job cancellation | Implemented | Pending/scheduled cancellation, conflict handling and claim/scheduler races in tests/test_controls.py. |
+| Containerized API and worker | Implemented | Dockerfile/docker-compose.yml; recorded fresh full Compose gate in spec 06. |
+| At least six meaningful tests, covering named areas | Implemented | Submission/retrieval and completion: tests/test_http.py; failure/retry: tests/test_retry.py and test_schedule_http.py; cancellation: test_controls.py; idempotency: test_http.py and test_persistence.py; priority: test_control_transport.py. Latest client evidence records 128 backend tests; count alone is not the coverage claim. |
+
+No entirely missing must-have item was found. The priority limitation remains
+visible rather than being represented as unrestricted strict ordering.
+
+## Should Have
+
+| Assignment item | Current coverage | Evidence / qualification |
+| --- | --- | --- |
+| Scheduled jobs | Implemented | Shared durable scheduling for initial future jobs and retries; tests/test_scheduling.py and test_schedule_http.py. |
+| Worker crash recovery | Implemented | Renewable leases, per-claim tokens, independent expired-claim recovery, retry/exhaustion. tests/test_recovery.py and test_recovery_process.py; spec 04 composed journey. |
+| Structured JSON logging with job context | Implemented | src/queuekit/runtime.py formatter and role events; tests/test_logging.py observes actual worker output including job/worker/attempt context; spec 06 verifies all roles. |
+| Graceful shutdown: finish current job before exit | Implemented with bounded behavior | Signals stop new receives and allow active work to finish with renewals for up to 15s by default. After the bound, local work is cancelled and durable lease recovery takes over. tests/test_recovery_process.py covers both successful completion and bound-exceeded abandonment. This does not guarantee every arbitrarily long job finishes before exit, so it is qualified against the assignment's literal wording. |
+| Health endpoint with queue statistics | Implemented | GET /health reports dependency status, broker ready depth, job counts, outbox count and fresh worker modes; tests/test_health.py/test_presence.py and spec 06. |
+
+No entirely absent should-have item was found. Unconditional finish-before-exit
+is not implemented; bounded draining is the existing agreed policy, not a newly
+discovered unplanned feature.
+
+## Nice to Have
+
+| Assignment item | Current coverage | Planning / evidence |
+| --- | --- | --- |
+| Multiple concurrent workers | Implemented capability; process-level verification gap | Independent shared-queue workers and atomic DB claims support multiple processes. test_persistence.py races two worker identities and proves one owner per job. Compose defaults to one worker. No dedicated two-live-worker simultaneous-job execution test/demo was found; no autoscaler exists or is required by this item. |
+| Batch progress | Implemented | Durable ordered checkpoints, percentage in GET/list, completion summary, automatic resume and manual reset. tests/test_batches.py, test_batch_http.py and test_batch_process.py; spec 05. |
+| Job timeout enforcement | Not implemented; no concrete design/spec | Renewals let a healthy long-running handler continue indefinitely. Lease, DB/broker, outage and shutdown bounds are not an execution timeout. The feature had only been mentioned/excluded, without a dedicated backlog note; now tracked in nice-to-have/job-timeouts.md. Duration, per-attempt versus total-job scope, cancellation/isolation, error and retry behavior remain unselected. |
+| Dead letter queue for poison messages | Not implemented; deferred design backlog | nice-to-have/dlq.md already records candidate cases, handoff, redelivery, retention and redrive questions. No accepted implementation spec. Broker has no DLX configuration; malformed prompts are logged/acknowledged. Persisted exhausted FAILED jobs are not a poison-message DLQ. |
+
+## What remains
+
+- Missing features: runtime timeout enforcement and a poison-message DLQ.
+- Concrete planning gap: runtime timeout policy and implementation spec.
+- Verification gap: simultaneous execution by at least two live worker processes.
+- Existing requirement qualifications: bounded graceful shutdown and the accepted
+  native returned-message priority exception. Neither is a new agreement.
+- Queue-load autoscaling is outside all three assignment lists; multiple-worker
+  support does not imply automatic capacity management.
+
+The PDF also calls a Job Log model optional/recommended outside these lists. We
+emit contextual process logs and persist attempt history, but have no separate
+persistent Job Log model/query API. That is separate from the implemented JSON
+logging should-have.
+
+See [spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations)
+and [client evidence](design-questions/10-client-app.md#verification-evidence--2026-12-04)
+for the prior executed gates and their limitations.
