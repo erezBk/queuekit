@@ -29,7 +29,7 @@ visible rather than being represented as unrestricted strict ordering.
 | --- | --- | --- |
 | Scheduled jobs | Implemented | Shared durable scheduling for initial future jobs and retries; tests/test_scheduling.py and test_schedule_http.py. |
 | Worker crash recovery | Implemented | Renewable leases, per-claim tokens, independent expired-claim recovery, retry/exhaustion. tests/test_recovery.py and test_recovery_process.py; spec 04 composed journey. |
-| Structured JSON logging with job context | Implemented | src/queuekit/runtime.py formatter and role events; tests/test_logging.py observes actual worker output including job/worker/attempt context; spec 06 verifies all roles. |
+| Structured JSON logging with job context | Implemented as process output; optional Job Log model absent | src/queuekit/runtime.py formatter and role events emit JSON to stderr, not a DB log model. tests/test_logging.py observes actual worker output including job/worker/attempt context; spec 06 verifies all roles. This covers the logging wording, not the separate recommended data-model entry. |
 | Graceful shutdown: finish current job before exit | Implemented with bounded behavior | Signals stop new receives and allow active work to finish with renewals for up to 15s by default. After the bound, local work is cancelled and durable lease recovery takes over. tests/test_recovery_process.py covers both successful completion and bound-exceeded abandonment. This does not guarantee every arbitrarily long job finishes before exit, so it is qualified against the assignment's literal wording. |
 | Health endpoint with queue statistics | Implemented | GET /health reports dependency status, broker ready depth, job counts, outbox count and fresh worker modes; tests/test_health.py/test_presence.py and spec 06. |
 
@@ -56,10 +56,26 @@ discovered unplanned feature.
 - Queue-load autoscaling is outside all three assignment lists; multiple-worker
   support does not imply automatic capacity management.
 
-The PDF also calls a Job Log model optional/recommended outside these lists. We
-emit contextual process logs and persist attempt history, but have no separate
-persistent Job Log model/query API. That is separate from the implemented JSON
-logging should-have.
+## Job Log clarification — 2026-12-04
+
+The PDF's Data Model section (pages 4–5) recommends an optional Job Log containing
+an associated job, level, message/metadata and timestamp. **That model is not
+implemented.** No JobLog Python model, job_logs table, DB logging handler or log
+retrieval API exists. Existing job_attempts rows record execution outcomes, not
+general info/warning/error messages.
+
+Python logging.LogRecord objects are formatted by JsonFormatter and emitted to
+stderr by logging.StreamHandler. Output has timestamp, severity, event and available
+job/worker/attempt context; Docker can collect it. No application-owned durable,
+queryable per-job log store is provided.
+
+The JSON logging should-have does not explicitly mandate a DB table or reference
+the Job Log model. Treating process JSON output as satisfying that wording is our
+interpretation; it does not establish that the recommended Job Log model is done.
+The earlier chat summary omitted this additional optional gap. It is now tracked
+in [persistent job logs](nice-to-have/job-logs.md); no design or implementation is
+accepted by this clarification. A log retrieval API is a possible design choice,
+not an explicit assignment requirement.
 
 See [spec 06 evidence](specs/06-operate-and-submit-the-system.md#completion-evidence-and-limitations)
 and [client evidence](design-questions/10-client-app.md#verification-evidence--2026-12-04)
